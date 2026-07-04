@@ -1,18 +1,19 @@
 """
-Stage 3 — Family 3: Trend features (short-vs-long diffs/ratios + recent slope).
+Stage 3 — Family 4: Promotion pattern features.
 
-Adds 12 features to the 42 from Families 1-2 (54 total):
-  Diffs (absolute trend):  rm7−rm14, rm7−rm30, rm7−rm60, rm14−rm60, rm30−rm140
-  Ratios (relative trend): rm7/rm14, rm7/rm30, rm7/rm60, rm14/rm60, rm30/rm140
-    Ratios clipped to [0, 5] to prevent outliers from dominating splits.
-  Slopes (directional):    OLS slope of last 7 days, last 14 days.
+Adds 5 features to the 54 from Families 1-3 (59 total):
 
-Trend features capture whether recent demand is running above or below
-historical norms — a useful signal for detecting recent ramp-ups and
-declines that the rolling averages alone cannot express.
+  promo_share{7,14,30}: fraction of trailing w days this pair was on promotion.
+    Distinct from promo_mean{w} (conditional mean sales) — captures scheduling pattern.
+    Pre-origin only; no future information.
 
-All trend features are derived from the same pre-origin window as the
-rolling stats, with no future information.
+  days_since_promo: days since last promo day before origin, capped at TRAIN_DAYS.
+    Captures recency of last promotional event.
+
+  promo_count_fwd16: count of promo days in the 16-day prediction window.
+    LEAKAGE NOTE — ALLOWED EXCEPTION: uses competition-provided onpromotion for the
+    forecast horizon (train.csv future rows via dataguard EXCEPTION 3 for backtest;
+    test.csv via EXCEPTION 1 for submission). Only onpromotion is used, never unit_sales.
 """
 
 from __future__ import annotations
@@ -25,18 +26,19 @@ import lightgbm as lgb
 
 from dataguard import load, load_items
 
-# ── Family 3: Trend features ──────────────────────────────────────────────────
-FAMILY: str = "F3-trend"
+# ── Family 4: Promotion pattern features ─────────────────────────────────────
+FAMILY: str = "F4-promotions"
 STAGE_DESCRIPTION: str = (
-    "Stage 3-F3 trend(diffs/ratios rm7-14-30-60-140 + slope7 + slope14)"
+    "Stage 3-F4 promotions(share@7/14/30d + days_since + fwd_count16)"
 )
 
 LAGS: list[int] = [1, 7, 14, 21, 28, 35, 42, 49, 56]
 HORIZON: int = 16
 TRAIN_DAYS: int = 56
 
-_ROLL_WINDOWS:  list[int] = [7, 14, 30, 60, 140]   # full stats
-_COND_WINDOWS:  list[int] = [7, 14, 30]             # promo-conditional means
+_ROLL_WINDOWS:         list[int] = [7, 14, 30, 60, 140]   # full stats
+_COND_WINDOWS:         list[int] = [7, 14, 30]             # promo-conditional means
+_PROMO_SHARE_WINDOWS:  list[int] = [7, 14, 30]             # F4: trailing promo rate
 
 # History pad: must satisfy both lag56+HORIZON-1=71 AND 140d rolling+TRAIN_DAYS=211.
 # Binding: 211.  n_dates = 267.
@@ -77,11 +79,18 @@ _TREND_FEAT_NAMES: list[str] = (
   + ["slope7", "slope14"]
 )
 
+_F4_FEAT_NAMES: list[str] = (
+    [f"promo_share{w}" for w in _PROMO_SHARE_WINDOWS]  # trailing promo rate (pre-origin)
+    + ["days_since_promo"]                              # recency of last promo (pre-origin)
+    + ["promo_count_fwd16"]                             # ALLOWED EXCEPTION: future promo count
+)
+
 FEATURE_NAMES: list[str] = (
     [f"lag{k}" for k in LAGS]
     + ["dow", "onpromotion"]
     + _ROLL_FEAT_NAMES
     + _TREND_FEAT_NAMES
+    + _F4_FEAT_NAMES
 )
 
 
@@ -144,6 +153,26 @@ def _rolling_train_mats(
             slope_m[:, j] = (win * x_s).sum(axis=1) / x2
         out[f"slope{sw}"] = slope_m
 
+    # ── F4: Promo share — fraction of trailing w days on promotion (pre-origin) ─
+    for w in _PROMO_SHARE_WINDOWS:
+        out[f"promo_share{w}"] = (
+            pm.rolling(w, min_periods=1).mean().shift(1).fillna(0.0)
+            .values.T.astype("float32")
+        )
+
+    # ── F4: Days since last promo (pre-origin) ───────────────────────────────
+    # Value at [p, j] = j minus last position k < j where promo==1, capped at TRAIN_DAYS.
+    row_ix = np.where(
+        pm.values == 1.0,
+        np.arange(n_dates, dtype="float64").reshape(-1, 1),  # (n_dates, 1) broadcasts
+        np.nan,
+    )
+    last_promo = pd.DataFrame(row_ix).ffill().shift(1)  # strictly before j
+    curr = np.arange(n_dates, dtype="float64").reshape(-1, 1)
+    dsp = curr - last_promo.values
+    dsp = np.where(np.isnan(dsp), float(TRAIN_DAYS), dsp)
+    out["days_since_promo"] = np.clip(dsp, 0.0, float(TRAIN_DAYS)).T.astype("float32")
+
     return out
 
 
@@ -191,6 +220,20 @@ def _rolling_inf_vecs(
         x2  = float((x_s ** 2).sum())
         sl  = sales[:, max(0, n_dates - sw) : n_dates]   # (n_pairs, sw)
         out[f"slope{sw}"] = ((sl * x_s).sum(axis=1) / x2).astype("float32")
+
+    # ── F4: Promo share (inference) ───────────────────────────────────────────
+    for w in _PROMO_SHARE_WINDOWS:
+        pm_w = promo_mask[:, max(0, n_dates - w) : n_dates]
+        out[f"promo_share{w}"] = pm_w.mean(axis=1).astype("float32")
+
+    # ── F4: Days since last promo (inference) ─────────────────────────────────
+    # n_dates columns → last column is "yesterday" relative to cutoff.
+    # days_since = (n_dates - 1 - last_promo_pos) + 1 = n_dates - last_promo_pos.
+    has_promo = promo_mask.any(axis=1)                         # (n_pairs,) bool
+    k_from_right = np.argmax(promo_mask[:, ::-1], axis=1)     # 0 → yesterday was promo
+    dsp_inf = np.where(has_promo, 1 + k_from_right, TRAIN_DAYS)
+    out["days_since_promo"] = np.clip(dsp_inf, 0, TRAIN_DAYS).astype("float32")
+    # NOTE: promo_count_fwd16 requires horizon_dates; computed in lgbm_stage3().
 
     return out
 
@@ -287,6 +330,18 @@ def lgbm_stage3(
     # ── 2b. precompute rolling stat matrices ──────────────────────────────────
     roll_train = _rolling_train_mats(sales_mat, promo_mat)
 
+    # ── 2c. precompute forward promo count (F4 ALLOWED EXCEPTION) ─────────────
+    # promo_fwd16[p, j] = count of promo days in promo_mat[p, j : j+HORIZON].
+    # For training origins within the pivot, uses actual promo_mat values.
+    # For origins near pivot end, window is truncated (defaults to 0 for missing days).
+    # This is the competition-provided future onpromotion — never unit_sales.
+    promo_cs = np.cumsum(promo_mat, axis=1)   # (n_pairs, n_dates) prefix sums
+    end_idx  = np.minimum(np.arange(n_dates) + HORIZON, n_dates) - 1  # (n_dates,)
+    promo_fwd16_mat = promo_cs[:, end_idx].astype("float32")
+    start_prefix = np.zeros((n_pairs, n_dates), dtype="float32")
+    start_prefix[:, 1:] = promo_cs[:, :-1]
+    promo_fwd16_mat = (promo_fwd16_mat - start_prefix).astype("float32")
+
     # ── 3. train 16 per-lead-time models ──────────────────────────────────────
     # For model h (prediction day = origin + h − 1):
     #   lag-k feature = sales[origin − k] = sales_mat[:, t_idx − (h + k − 1)]
@@ -316,8 +371,14 @@ def lgbm_stage3(
         origs = t_idx - (h - 1)   # (n_valid,) origin column indices
         roll_feats  = [roll_train[name][:, origs].flatten() for name in _ROLL_FEAT_NAMES]
         trend_feats = [roll_train[name][:, origs].flatten() for name in _TREND_FEAT_NAMES]
+        # F4: promo_share*, days_since_promo from roll_train; promo_count_fwd16 from promo_fwd16_mat
+        f4_feats = (
+            [roll_train[f"promo_share{ps}"][:, origs].flatten() for ps in _PROMO_SHARE_WINDOWS]
+            + [roll_train["days_since_promo"][:, origs].flatten()]
+            + [promo_fwd16_mat[:, origs].flatten()]
+        )
 
-        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats)
+        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats)
 
         clf = lgb.LGBMRegressor(**LGB_PARAMS)
         with warnings.catch_warnings():
@@ -355,6 +416,19 @@ def lgbm_stage3(
 
     pairs_list = list(scoring_pairs.itertuples(index=False, name=None))
 
+    # F4: promo_count_fwd16 — compute once across all horizon_dates (ALLOWED EXCEPTION)
+    promo_count_fwd16_inf = np.array(
+        [sum(_promo_at(s, i, d) for d in horizon_dates) for s, i in pairs_list],
+        dtype="float32",
+    )
+
+    # F4: promo_share*, days_since_promo — already in roll_inf from _rolling_inf_vecs
+    f4_inf_feats = (
+        [roll_inf[f"promo_share{ps}"] for ps in _PROMO_SHARE_WINDOWS]
+        + [roll_inf["days_since_promo"]]
+        + [promo_count_fwd16_inf]
+    )
+
     pred_chunks: list[pd.DataFrame] = []
     for h, clf in enumerate(models, start=1):
         d = horizon_dates[h - 1]
@@ -370,7 +444,7 @@ def lgbm_stage3(
             lag_base,
             np.full(n_pairs, dow_val, dtype="float32"),
             onpromo_inf,
-        ] + roll_inf_feats + trend_inf_feats)
+        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats)
 
         if clf is None:
             preds = np.zeros(n_pairs, dtype="float32")
