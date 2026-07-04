@@ -216,7 +216,10 @@ def convert_test():
     """test.csv is ~120MB — small enough to read at once."""
     proc = _7z_stdout("test.csv.7z")
     df = pd.read_csv(proc.stdout, dtype=TEST_DTYPES, parse_dates=["date"])
-    df["onpromotion"] = df["onpromotion"].map({"True": True, "False": False}).astype("boolean")
+    # pandas infers a pure-True/False column as numpy bool dtype; .astype("boolean")
+    # converts it to pandas nullable Boolean.  The old .map({"True":...}) used string
+    # keys which silently missed numpy bool values → all-NA.  Fixed here.
+    df["onpromotion"] = df["onpromotion"].astype("boolean")
     df.to_parquet(DATA / "test.parquet", index=False)
 
     # Dev slice of test
