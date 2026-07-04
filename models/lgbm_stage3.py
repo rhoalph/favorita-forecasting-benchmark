@@ -1,16 +1,19 @@
 """
-Stage 3 — Family 7: Sparsity features.
+Stage 3 — Family 8: External features (oil + transactions).
 
-Adds 4 features to the 73 from Families 1-6 (77 total).  All are computed at
-the forecast origin from sales_mat columns strictly before origin (pre-origin).
+Adds 4 features to the 77 from Families 1-7 (81 total).  All strictly
+pre-origin (trailing rolling stats ending at the forecast origin).
 
-  days_since_first_sale: days since first nonzero sale in the pivot window;
-                         capped at n_dates (267).  Proxy for product age / listing.
-  days_since_last_sale:  days since most recent nonzero sale, capped at TRAIN_DAYS.
-                         High value → item is currently inactive / seasonal gap.
-  zero_share30:          fraction of the last 30 days where sales == 0.
-  zero_share140:         fraction of the last 140 days where sales == 0.
-                         Together these capture short- and long-run intermittency.
+  oil_rm30:   30-day trailing mean of Ecuador WTI oil price (dcoilwtico).
+              Same value for all pairs; captures macro demand environment.
+  oil_r7_30:  rm7 / rm30 ratio for oil, clipped [0, 5].  Short-term oil trend.
+  txn_rm30:   30-day trailing mean of store-level daily transactions.
+              Per-store signal; correlates with foot traffic.
+  txn_r7_30:  rm7 / rm30 ratio for transactions, clipped [0, 5].
+              Captures "is the store currently busier than its recent average?"
+
+Oil NaN (weekends/holidays) are forward-filled then backward-filled.
+Missing transaction dates are forward-filled then zero-filled.
 """
 
 from __future__ import annotations
@@ -26,10 +29,10 @@ from dataguard import load, load_items
 
 _DATA_DIR = Path(__file__).parent.parent / "data"
 
-# ── Family 7: Sparsity features ───────────────────────────────────────────────
-FAMILY: str = "F7-sparsity"
+# ── Family 8: External features ───────────────────────────────────────────────
+FAMILY: str = "F8-externals"
 STAGE_DESCRIPTION: str = (
-    "Stage 3-F7 sparsity(days_since_first/last_sale + zero_share30/140)"
+    "Stage 3-F8 externals(oil_rm30/r7_30 + txn_rm30/r7_30)"
 )
 
 LAGS: list[int] = [1, 7, 14, 21, 28, 35, 42, 49, 56]
@@ -103,6 +106,11 @@ _F7_FEAT_NAMES: list[str] = (
     + [f"zero_share{w}" for w in _F7_ZERO_WINDOWS]
 )
 
+_F8_FEAT_NAMES: list[str] = [
+    "oil_rm30", "oil_r7_30",
+    "txn_rm30", "txn_r7_30",
+]
+
 FEATURE_NAMES: list[str] = (
     [f"lag{k}" for k in LAGS]
     + ["dow", "onpromotion"]
@@ -112,6 +120,7 @@ FEATURE_NAMES: list[str] = (
     + _F5_FEAT_NAMES
     + _F6_FEAT_NAMES
     + _F7_FEAT_NAMES
+    + _F8_FEAT_NAMES
 )
 
 
@@ -546,6 +555,52 @@ def lgbm_stage3(
         "cluster_agg_rm30": _hier_agg_mat(rm30_mat, grp_cluster),
     }
 
+    # ── 2g. F8: External feature matrices (oil + transactions) ──────────────────
+    # Oil: global scalar series; NaN (weekends/holidays) forward-filled then backward-filled.
+    oil_raw = (
+        pd.read_parquet(_DATA_DIR / "oil.parquet")
+        .set_index("date")["dcoilwtico"]
+        .reindex(pivot_dates)
+        .ffill().bfill()
+        .fillna(50.0)   # fallback — shouldn't be reached in 2017 window
+        .values.astype("float32")
+    )
+    _oil_s       = pd.Series(oil_raw)
+    _oil_rm30_v  = _oil_s.rolling(30, min_periods=1).mean().shift(1).bfill().values.astype("float32")
+    _oil_rm7_v   = _oil_s.rolling(7,  min_periods=1).mean().shift(1).bfill().values.astype("float32")
+    _oil_r7_30_v = np.clip(_oil_rm7_v / (_oil_rm30_v + 1e-9), 0.0, 5.0).astype("float32")
+    f8_oil_rm30_mat  = np.tile(_oil_rm30_v,  (n_pairs, 1))
+    f8_oil_r7_30_mat = np.tile(_oil_r7_30_v, (n_pairs, 1))
+
+    # Transactions: per-store daily counts; missing dates forward-filled then zero-filled.
+    txn_raw = pd.read_parquet(_DATA_DIR / "transactions.parquet")
+    _ust = scoring_pairs["store_nbr"].unique()   # unique stores in dev slice
+    txn_wide = (
+        txn_raw.pivot_table(index="store_nbr", columns="date", values="transactions", aggfunc="sum")
+        .reindex(index=_ust, columns=pivot_dates)
+        .ffill(axis=1).fillna(0.0)
+        .astype("float32")
+    )
+    _ust_pos = {s: i for i, s in enumerate(_ust)}
+    _pair_spos = np.array([_ust_pos[s] for s in scoring_pairs["store_nbr"].values])
+    _txn_rm30_store = np.zeros((len(_ust), n_dates), dtype="float32")
+    _txn_rm7_store  = np.zeros_like(_txn_rm30_store)
+    for _si in range(len(_ust)):
+        _ts = pd.Series(txn_wide.iloc[_si].values)
+        _txn_rm30_store[_si] = _ts.rolling(30, min_periods=1).mean().shift(1).fillna(0.0).values
+        _txn_rm7_store[_si]  = _ts.rolling(7,  min_periods=1).mean().shift(1).fillna(0.0).values
+    f8_txn_rm30_mat  = _txn_rm30_store[_pair_spos]   # (n_pairs, n_dates)
+    f8_txn_r7_30_mat = np.clip(
+        _txn_rm7_store[_pair_spos] / (_txn_rm30_store[_pair_spos] + 1e-9), 0.0, 5.0
+    ).astype("float32")
+
+    f8_mats: dict[str, np.ndarray] = {
+        "oil_rm30":  f8_oil_rm30_mat,
+        "oil_r7_30": f8_oil_r7_30_mat,
+        "txn_rm30":  f8_txn_rm30_mat,
+        "txn_r7_30": f8_txn_r7_30_mat,
+    }
+
     # ── 2e. precompute forward promo count (F4 ALLOWED EXCEPTION) ─────────────
     # promo_fwd16[p, j] = count of promo days in promo_mat[p, j : j+HORIZON].
     # For training origins within the pivot, uses actual promo_mat values.
@@ -609,8 +664,9 @@ def lgbm_stage3(
 
         f6_feats = [hier_mats[name][:, origs].flatten() for name in _F6_FEAT_NAMES]
         f7_feats = [roll_train[name][:, origs].flatten() for name in _F7_FEAT_NAMES]
+        f8_feats = [f8_mats[name][:, origs].flatten() for name in _F8_FEAT_NAMES]
 
-        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats + f6_feats + f7_feats)
+        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats + f6_feats + f7_feats + f8_feats)
 
         clf = lgb.LGBMRegressor(**LGB_PARAMS)
         with warnings.catch_warnings():
@@ -674,6 +730,23 @@ def lgbm_stage3(
     # F7: Sparsity at inference — computed once (all from roll_inf, fixed at cutoff)
     f7_inf_feats = [roll_inf[name] for name in _F7_FEAT_NAMES]
 
+    # F8: External features at inference — trailing windows ending at cutoff
+    _oil_rm30_inf  = float(oil_raw[max(0, n_dates - 30) : n_dates].mean())
+    _oil_rm7_inf   = float(oil_raw[max(0, n_dates - 7)  : n_dates].mean())
+    _oil_r7_30_inf = float(np.clip(_oil_rm7_inf / (_oil_rm30_inf + 1e-9), 0.0, 5.0))
+    oil_rm30_inf_vec  = np.full(n_pairs, _oil_rm30_inf,  dtype="float32")
+    oil_r7_30_inf_vec = np.full(n_pairs, _oil_r7_30_inf, dtype="float32")
+    txn_rm30_inf_vec  = np.zeros(n_pairs, dtype="float32")
+    txn_r7_30_inf_vec = np.zeros(n_pairs, dtype="float32")
+    for _si, _s in enumerate(_ust):
+        _mask = scoring_pairs["store_nbr"].values == _s
+        _row  = txn_wide.iloc[_si].values   # (n_dates,) raw txn
+        _rm30 = float(_row[max(0, n_dates - 30) : n_dates].mean())
+        _rm7  = float(_row[max(0, n_dates - 7)  : n_dates].mean())
+        txn_rm30_inf_vec[_mask]  = _rm30
+        txn_r7_30_inf_vec[_mask] = float(np.clip(_rm7 / (_rm30 + 1e-9), 0.0, 5.0))
+    f8_inf_feats = [oil_rm30_inf_vec, oil_r7_30_inf_vec, txn_rm30_inf_vec, txn_r7_30_inf_vec]
+
     pred_chunks: list[pd.DataFrame] = []
     for h, clf in enumerate(models, start=1):
         d = horizon_dates[h - 1]
@@ -706,7 +779,7 @@ def lgbm_stage3(
             lag_base,
             np.full(n_pairs, dow_val, dtype="float32"),
             onpromo_inf,
-        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats + f6_inf_feats + f7_inf_feats)
+        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats + f6_inf_feats + f7_inf_feats + f8_inf_feats)
 
         if clf is None:
             preds = np.zeros(n_pairs, dtype="float32")
