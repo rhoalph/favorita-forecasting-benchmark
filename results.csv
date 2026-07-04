@@ -13,3 +13,4 @@ date,git_hash,description,local_score
 2026-07-04,8c98a2c,"Stage 3-F8 externals(oil_rm30/r7_30 + txn_rm30/r7_30)",0.512736
 2026-07-04,1fca139,"dataguard routing fix: oil+txn via load(); lint test (score unchanged 0.512736)",0.512736
 2026-07-04,850df54,Stage 3-F9 family_promo_lift(on/off ratio from pre-cutoff history),0.512751
+2026-07-04,8b24a32,"AR2 fixes: oil boundary ffill + stage2 promo-NA — score verified 0.512751",0.512751
