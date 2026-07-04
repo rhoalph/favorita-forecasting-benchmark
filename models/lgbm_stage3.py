@@ -1,25 +1,18 @@
 """
-Stage 3 — Family 5: Calendar features.
+Stage 3 — Family 6: Hierarchy aggregate features.
 
-Adds 9 features to the 59 from Families 1-4 (68 total).  All are computed at
-the TARGET prediction date (not the forecast origin), matching dow/onpromotion.
+Adds 5 features to the 68 from Families 1-5 (73 total).  Each feature is the
+group mean of rm30 across siblings at a given hierarchy level, computed at the
+forecast origin (strictly pre-origin, since rm30 itself is .shift(1)-based).
 
-  dom:                day-of-month (1–31).
-  month:              calendar month (1–12).
-  days_to_payday:     min(|dom−1|, |dom−15|, last_day−dom); capped at 7.
-                      Captures proximity to Ecuadorian paydays (1st, 15th, EOM).
-  is_nat_holiday:     1 if date is a National Holiday/Transfer/Additional/Bridge.
-  days_to_nat_hol:    days until next national holiday, capped at 5.
-  days_since_nat_hol: days since last national holiday, capped at 5.
-  is_earthquake:      1 if within Terremoto Manabi anomaly window 2016-04-16 to
-                      2016-05-16 (flagged as Events in holidays.parquet).
-  is_regional_holiday:1 if the store's state (e.g. Pastaza, Los Rios) has a
-                      Regional holiday that day.
-  is_local_holiday:   1 if the store's city (e.g. Puyo, Babahoyo) has a Local
-                      holiday that day.
+  store_agg_rm30:   mean rm30 across all items in this store.
+  item_agg_rm30:    mean rm30 across all stores carrying this item.
+  family_agg_rm30:  mean rm30 across all (store, item) pairs in this product family.
+  class_agg_rm30:   mean rm30 across all (store, item) pairs in this product class.
+  cluster_agg_rm30: mean rm30 across all (store, item) pairs in this store cluster.
 
-Regional/local features are per-pair (store-level lookup against stores.parquet
-and holidays.parquet), not per-date scalars.
+Uses rm30 as the base because it is the top-1 feature by gain (~26%) across all
+prior families; its aggregates carry demand signal at each organisational level.
 """
 
 from __future__ import annotations
@@ -35,10 +28,10 @@ from dataguard import load, load_items
 
 _DATA_DIR = Path(__file__).parent.parent / "data"
 
-# ── Family 5: Calendar features ───────────────────────────────────────────────
-FAMILY: str = "F5-calendar"
+# ── Family 6: Hierarchy aggregate features ────────────────────────────────────
+FAMILY: str = "F6-hierarchy"
 STAGE_DESCRIPTION: str = (
-    "Stage 3-F5 calendar(dom+month+payday+nat_hol+quake+reg+local)"
+    "Stage 3-F6 hierarchy(store/item/family/class/cluster agg rm30)"
 )
 
 LAGS: list[int] = [1, 7, 14, 21, 28, 35, 42, 49, 56]
@@ -101,6 +94,11 @@ _F5_FEAT_NAMES: list[str] = [
     "is_regional_holiday", "is_local_holiday",
 ]
 
+_F6_FEAT_NAMES: list[str] = [
+    "store_agg_rm30", "item_agg_rm30",
+    "family_agg_rm30", "class_agg_rm30", "cluster_agg_rm30",
+]
+
 FEATURE_NAMES: list[str] = (
     [f"lag{k}" for k in LAGS]
     + ["dow", "onpromotion"]
@@ -108,6 +106,7 @@ FEATURE_NAMES: list[str] = (
     + _TREND_FEAT_NAMES
     + _F4_FEAT_NAMES
     + _F5_FEAT_NAMES
+    + _F6_FEAT_NAMES
 )
 
 
@@ -321,6 +320,27 @@ def _payday_prox(dates: pd.DatetimeIndex, cap: int = 7) -> np.ndarray:
     return out
 
 
+def _hier_agg_mat(mat: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """
+    (n_pairs, n_dates): value at [p, j] = mean(mat[peers, j]) where peers share groups[p].
+    Singleton groups get their own value (no information leakage — the value equals mat[p]).
+    """
+    out = np.empty_like(mat)
+    for g in pd.unique(groups):
+        mask = groups == g
+        out[mask] = mat[mask].mean(axis=0, keepdims=True)
+    return out
+
+
+def _hier_agg_vec(vec: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """(n_pairs,): value at [p] = mean(vec[peers]) where peers share groups[p]."""
+    out = np.empty_like(vec)
+    for g in pd.unique(groups):
+        mask = groups == g
+        out[mask] = vec[mask].mean()
+    return out
+
+
 def _promo_float(col: pd.Series) -> np.ndarray:
     """Encode boolean/NA onpromotion: True→1.0, False→0.0, NA→PROMO_NA_CODE."""
     not_na = col.notna().values
@@ -444,6 +464,28 @@ def lgbm_stage3(
     pair_reg_hol = np.vstack([_store_reg[s] for s in pair_stores_arr])   # (n_pairs, n_dates)
     pair_loc_hol = np.vstack([_store_loc[s] for s in pair_stores_arr])   # (n_pairs, n_dates)
 
+    # ── 2d. F6: Hierarchy aggregate matrices ──────────────────────────────────
+    # Group means of rm30 at each hierarchy level; same pre-origin guarantee as rm30.
+    grp_store   = scoring_pairs["store_nbr"].values
+    grp_item    = scoring_pairs["item_nbr"].values
+    grp_family  = scoring_pairs["item_nbr"].map(
+        items_df.set_index("item_nbr")["family"]
+    ).values
+    grp_class   = scoring_pairs["item_nbr"].map(
+        items_df.set_index("item_nbr")["class"]
+    ).values
+    grp_cluster = scoring_pairs["store_nbr"].map(
+        stores_df.set_index("store_nbr")["cluster"]
+    ).values
+    rm30_mat = roll_train["rm30"]
+    hier_mats = {
+        "store_agg_rm30":   _hier_agg_mat(rm30_mat, grp_store),
+        "item_agg_rm30":    _hier_agg_mat(rm30_mat, grp_item),
+        "family_agg_rm30":  _hier_agg_mat(rm30_mat, grp_family),
+        "class_agg_rm30":   _hier_agg_mat(rm30_mat, grp_class),
+        "cluster_agg_rm30": _hier_agg_mat(rm30_mat, grp_cluster),
+    }
+
     # ── 2e. precompute forward promo count (F4 ALLOWED EXCEPTION) ─────────────
     # promo_fwd16[p, j] = count of promo days in promo_mat[p, j : j+HORIZON].
     # For training origins within the pivot, uses actual promo_mat values.
@@ -505,7 +547,9 @@ def lgbm_stage3(
             pair_loc_hol[:, t_idx].flatten(),
         ]
 
-        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats)
+        f6_feats = [hier_mats[name][:, origs].flatten() for name in _F6_FEAT_NAMES]
+
+        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats + f6_feats)
 
         clf = lgb.LGBMRegressor(**LGB_PARAMS)
         with warnings.catch_warnings():
@@ -556,6 +600,16 @@ def lgbm_stage3(
         + [promo_count_fwd16_inf]
     )
 
+    # F6: Hierarchy aggregates at inference — computed once (rm30 at cutoff is fixed)
+    rm30_inf = roll_inf["rm30"]
+    f6_inf_feats = [
+        _hier_agg_vec(rm30_inf, grp_store),
+        _hier_agg_vec(rm30_inf, grp_item),
+        _hier_agg_vec(rm30_inf, grp_family),
+        _hier_agg_vec(rm30_inf, grp_class),
+        _hier_agg_vec(rm30_inf, grp_cluster),
+    ]
+
     pred_chunks: list[pd.DataFrame] = []
     for h, clf in enumerate(models, start=1):
         d = horizon_dates[h - 1]
@@ -588,7 +642,7 @@ def lgbm_stage3(
             lag_base,
             np.full(n_pairs, dow_val, dtype="float32"),
             onpromo_inf,
-        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats)
+        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats + f6_inf_feats)
 
         if clf is None:
             preds = np.zeros(n_pairs, dtype="float32")
