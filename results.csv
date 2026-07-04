@@ -5,3 +5,4 @@ date,git_hash,description,local_score
 2026-07-04,a945805,"Stage 2 LightGBM 16-model (lags 1/7/14/28, dow, onpromo)",0.591045
 2026-07-04,d365a95,"Stage 3-F1 lags(1,7,14,21,28,35,42,49,56) promo-NA-untracked dataguard-v1.1",0.549590
 2026-07-04,fdd2ac5,"Stage 3-F2 rolling(mean/med/std/min/max@7,14,30,60,140d + promo-cond@7,14,30d)",0.519268
+2026-07-04,94c710e,"Stage 3-F3 trend(diffs/ratios rm7-14-30-60-140 + slope7 + slope14)",0.518211
