@@ -33,7 +33,7 @@ from models.lgbm_stage3 import (
 
 RESULTS_CSV  = ROOT / "results.csv"
 LEAKAGE_ALARM = 0.49
-PREV_BEST    = 0.591045   # Stage 2 mean score
+PREV_BEST    = 0.549590   # Stage 3-F1 mean score
 
 
 def git_hash() -> str:

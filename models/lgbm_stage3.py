@@ -1,16 +1,19 @@
 """
-Stage 3 — Family 1: Extended lags + onpromotion encoding fix.
+Stage 3 — Family 2: Rolling statistics (mean/median/std/min/max over 7,14,30,60,140d).
 
-Extended lag set: [1, 7, 14, 21, 28, 35, 42, 49, 56]
-  Adds lag21 (3 weeks) and same-weekday lags 35–56 (5–8 weeks back).
+Adds 31 features to the 11 from Family 1:
+  - Rolling mean, median, std, min, max over [7, 14, 30, 60, 140] days = 25 features
+  - Promo-day mean and no-promo-day mean over [7, 14, 30] days = 6 features
+    ("promo lift" proxy: promo_mean − nopromo_mean is learnable by the tree)
 
-Onpromotion encoding fix (SPEC Stage 3 requirement):
-  - train NA (pre-2014, promo tracking not yet started) → PROMO_NA_CODE (2.0),
-    distinct from False (0.0); LightGBM can learn the untracked regime separately.
-  - Backtest inference uses dataguard EXCEPTION 3: train future promo for
-    horizon dates, closing the train/test promo asymmetry documented in v1.1.
+All rolling features are computed AT the forecast origin (exclusive of origin date),
+matching the observation window available at prediction time.  At training, the origin
+for model h at target date t is t − (h − 1); at inference it is the cutoff.
 
-History window: 127 days (up from 99) to accommodate lag56 + HORIZON.
+History window extended from 127 to 267 days so that 140-day rolling stats are fully
+populated (≥ 140 observations) at every training target position.
+
+Leakage protection inherited from Family 1: absent pairs use 0.0, not PROMO_NA_CODE.
 """
 
 from __future__ import annotations
@@ -23,18 +26,22 @@ import lightgbm as lgb
 
 from dataguard import load, load_items
 
-# ── Family 1: Extended lags ───────────────────────────────────────────────────
-FAMILY: str = "F1-lags"
+# ── Family 2: Rolling statistics ─────────────────────────────────────────────
+FAMILY: str = "F2-rolling"
 STAGE_DESCRIPTION: str = (
-    "Stage 3-F1 lags(1,7,14,21,28,35,42,49,56) promo-NA-untracked dataguard-v1.1"
+    "Stage 3-F2 rolling(mean/med/std/min/max@7,14,30,60,140d + promo-cond@7,14,30d)"
 )
 
 LAGS: list[int] = [1, 7, 14, 21, 28, 35, 42, 49, 56]
 HORIZON: int = 16
 TRAIN_DAYS: int = 56
 
-# History pad: max_lag + HORIZON − 1 = 56 + 15 = 71  →  n_dates = 127
-_HISTORY_PAD: int = max(LAGS) + HORIZON - 1   # 71
+_ROLL_WINDOWS:  list[int] = [7, 14, 30, 60, 140]   # full stats
+_COND_WINDOWS:  list[int] = [7, 14, 30]             # promo-conditional means
+
+# History pad: must satisfy both lag56+HORIZON-1=71 AND 140d rolling+TRAIN_DAYS=211.
+# Binding: 211.  n_dates = 267.
+_HISTORY_PAD: int = 211
 
 # onpromotion three-state encoding
 PROMO_NA_CODE: float = 2.0   # "untracked" — pre-2014, distinct from False(0) / True(1)
@@ -53,7 +60,98 @@ LGB_PARAMS: dict = {
     "n_jobs": -1,
 }
 
-FEATURE_NAMES: list[str] = [f"lag{k}" for k in LAGS] + ["dow", "onpromotion"]
+_ROLL_FEAT_NAMES: list[str] = (
+    [f"rm{w}"       for w in _ROLL_WINDOWS]
+  + [f"rmed{w}"     for w in _ROLL_WINDOWS]
+  + [f"rstd{w}"     for w in _ROLL_WINDOWS]
+  + [f"rmin{w}"     for w in _ROLL_WINDOWS]
+  + [f"rmax{w}"     for w in _ROLL_WINDOWS]
+  + [f"promo_mean{w}"   for w in _COND_WINDOWS]
+  + [f"nopromo_mean{w}" for w in _COND_WINDOWS]
+)
+
+FEATURE_NAMES: list[str] = (
+    [f"lag{k}" for k in LAGS]
+    + ["dow", "onpromotion"]
+    + _ROLL_FEAT_NAMES
+)
+
+
+def _rolling_train_mats(
+    sales: np.ndarray, promo: np.ndarray
+) -> dict[str, np.ndarray]:
+    """
+    Precompute rolling stat matrices for training.
+
+    Returns dict: name → (n_pairs, n_dates) float32 where value at [p, j]
+    is the statistic of sales[p, j-w : j] (window ending strictly BEFORE j).
+    This matches the information available at forecast origin j.
+    """
+    # Transpose: pandas rolling operates along rows (axis=0).
+    s = pd.DataFrame(sales.T)  # (n_dates, n_pairs)
+
+    promo_mask = (promo == 1.0).astype("float32")  # PROMO_NA_CODE=2 → not promo
+    pm = pd.DataFrame(promo_mask.T)
+    ps = pd.DataFrame((sales * promo_mask).T)
+    nm = pd.DataFrame((1.0 - promo_mask).T)        # 1 where promo=0 (no-promo day)
+    ns = pd.DataFrame((sales * (1.0 - promo_mask)).T)
+
+    out: dict[str, np.ndarray] = {}
+
+    for w in _ROLL_WINDOWS:
+        r = s.rolling(w, min_periods=1)
+        # .shift(1): shift results forward so position j holds the stat of [j-w, j)
+        out[f"rm{w}"]   = r.mean().shift(1).fillna(0.0).values.T.astype("float32")
+        out[f"rmed{w}"] = r.median().shift(1).fillna(0.0).values.T.astype("float32")
+        std = r.std(ddof=1).shift(1).fillna(0.0)
+        out[f"rstd{w}"] = std.values.T.astype("float32")
+        out[f"rmin{w}"] = r.min().shift(1).fillna(0.0).values.T.astype("float32")
+        out[f"rmax{w}"] = r.max().shift(1).fillna(0.0).values.T.astype("float32")
+
+    for w in _COND_WINDOWS:
+        p_sum = ps.rolling(w, min_periods=1).sum().shift(1).fillna(0.0).values.T.astype("float32")
+        p_cnt = pm.rolling(w, min_periods=1).sum().shift(1).fillna(0.0).values.T.astype("float32")
+        out[f"promo_mean{w}"] = np.where(p_cnt > 0, p_sum / (p_cnt + 1e-9), 0.0).astype("float32")
+
+        n_sum = ns.rolling(w, min_periods=1).sum().shift(1).fillna(0.0).values.T.astype("float32")
+        n_cnt = nm.rolling(w, min_periods=1).sum().shift(1).fillna(0.0).values.T.astype("float32")
+        out[f"nopromo_mean{w}"] = np.where(n_cnt > 0, n_sum / (n_cnt + 1e-9), 0.0).astype("float32")
+
+    return out
+
+
+def _rolling_inf_vecs(
+    sales: np.ndarray, promo: np.ndarray, n_dates: int
+) -> dict[str, np.ndarray]:
+    """
+    Compute rolling stats at the forecast origin (= cutoff) for inference.
+    Uses the last w columns of the pivot (= last w days before cutoff).
+    Returns dict: name → (n_pairs,) float32.
+    """
+    promo_mask = (promo == 1.0).astype("float32")
+    out: dict[str, np.ndarray] = {}
+
+    for w in _ROLL_WINDOWS:
+        sl = sales[:, max(0, n_dates - w) : n_dates]  # (n_pairs, ≤w)
+        out[f"rm{w}"]   = sl.mean(axis=1).astype("float32")
+        out[f"rmed{w}"] = np.median(sl, axis=1).astype("float32")
+        out[f"rstd{w}"] = (
+            np.nan_to_num(sl.std(axis=1, ddof=1), nan=0.0).astype("float32")
+            if sl.shape[1] > 1 else np.zeros(sl.shape[0], "float32")
+        )
+        out[f"rmin{w}"] = sl.min(axis=1).astype("float32")
+        out[f"rmax{w}"] = sl.max(axis=1).astype("float32")
+
+    for w in _COND_WINDOWS:
+        sl  = sales[:, max(0, n_dates - w) : n_dates]
+        pm  = promo_mask[:, max(0, n_dates - w) : n_dates]
+        nm  = (1.0 - pm)
+        p_cnt = pm.sum(axis=1)
+        n_cnt = nm.sum(axis=1)
+        out[f"promo_mean{w}"]   = np.where(p_cnt > 0, (sl * pm).sum(axis=1) / (p_cnt + 1e-9), 0.0).astype("float32")
+        out[f"nopromo_mean{w}"] = np.where(n_cnt > 0, (sl * nm).sum(axis=1) / (n_cnt + 1e-9), 0.0).astype("float32")
+
+    return out
 
 
 def _promo_float(col: pd.Series) -> np.ndarray:
@@ -145,6 +243,9 @@ def lgbm_stage3(
         dtype="float32",
     )
 
+    # ── 2b. precompute rolling stat matrices ──────────────────────────────────
+    roll_train = _rolling_train_mats(sales_mat, promo_mat)
+
     # ── 3. train 16 per-lead-time models ──────────────────────────────────────
     # For model h (prediction day = origin + h − 1):
     #   lag-k feature = sales[origin − k] = sales_mat[:, t_idx − (h + k − 1)]
@@ -170,7 +271,11 @@ def lgbm_stage3(
         onpromo = promo_mat[:, t_idx].flatten()
         w       = np.repeat(pair_weights, n_valid)
 
-        X = np.column_stack(lag_feats + [dow, onpromo])
+        # Rolling features at the training origin = t_idx − (h − 1)
+        origs = t_idx - (h - 1)   # (n_valid,) origin column indices
+        roll_feats = [roll_train[name][:, origs].flatten() for name in _ROLL_FEAT_NAMES]
+
+        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats)
 
         clf = lgb.LGBMRegressor(**LGB_PARAMS)
         with warnings.catch_warnings():
@@ -181,6 +286,9 @@ def lgbm_stage3(
     # ── 4. inference ──────────────────────────────────────────────────────────
     # Lag-k at cutoff: column (n_dates − k) in the pivot.
     lag_base = np.column_stack([sales_mat[:, n_dates - k] for k in LAGS])
+
+    # Rolling features at inference (computed from the full pivot up to cutoff)
+    roll_inf = _rolling_inf_vecs(sales_mat, promo_mat, n_dates)
 
     # Promo lookup: EXCEPTION 3 (backtest) → EXCEPTION 1 (submission) → PROMO_NA_CODE
     def _build_promo_lkp(df: pd.DataFrame) -> dict:
@@ -214,11 +322,12 @@ def lgbm_stage3(
             [_promo_at(s, i, d) for s, i in pairs_list],
             dtype="float32",
         )
+        roll_inf_feats = [roll_inf[name] for name in _ROLL_FEAT_NAMES]
         X_inf = np.column_stack([
             lag_base,
             np.full(n_pairs, dow_val, dtype="float32"),
             onpromo_inf,
-        ])
+        ] + roll_inf_feats)
 
         if clf is None:
             preds = np.zeros(n_pairs, dtype="float32")
