@@ -190,16 +190,128 @@ class TestAllowFutureHolidays:
                     allow_future=True,
                 )
 
-    def test_allow_future_on_train_raises(self, tmp_path):
+    def test_allow_future_on_oil_does_not_affect_train(self, tmp_path):
+        # train is now a valid allow_future table; oil is still rejected
         with patch.object(reader, "_parquet_path",
                           side_effect=FileNotFoundError("not found")):
             with pytest.raises(ValueError, match="only valid for tables"):
+                reader.load("oil", cutoff="2017-07-05", dev=False, allow_future=True)
+
+
+# ── allow_future: train (promo-only forward filter) ───────────────────────────
+
+class TestAllowFutureTrainPromo:
+    """
+    EXCEPTION 3: allow_future on 'train' exposes onpromotion for dates >=
+    cutoff only.  unit_sales and every other column must be unreachable.
+
+    Hand-verification: load with allow_future=True, confirm
+      • returned dates are all >= cutoff
+      • 'unit_sales' is absent from every returned row
+      • columns= containing 'unit_sales' raises ValueError
+    """
+
+    def test_returns_only_future_rows(self, tmp_path):
+        """date filter runs FORWARD: only rows with date >= cutoff returned."""
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            df = reader.load(
+                "train",
+                cutoff=pd.Timestamp("2017-07-20"),
+                dev=False,
+                allow_future=True,
+            )
+        # Fixture has dates 07-01, 07-10, 07-20, 07-25, 08-01
+        # >= 2017-07-20: three rows (07-20, 07-25, 08-01)
+        assert len(df) == 3
+        assert (df["date"] >= pd.Timestamp("2017-07-20")).all()
+
+    def test_unit_sales_absent_from_result(self, tmp_path):
+        """unit_sales must not appear in any returned column — zero rows containing it."""
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            df = reader.load(
+                "train",
+                cutoff=pd.Timestamp("2017-07-20"),
+                dev=False,
+                allow_future=True,
+            )
+        assert "unit_sales" not in df.columns, (
+            "unit_sales must never be returned for future rows — leakage risk"
+        )
+        assert "id" not in df.columns
+
+    def test_only_promo_columns_returned(self, tmp_path):
+        """Exactly the four safe promo columns are present, nothing else."""
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            df = reader.load(
+                "train",
+                cutoff=pd.Timestamp("2017-07-20"),
+                dev=False,
+                allow_future=True,
+            )
+        assert set(df.columns) == {"store_nbr", "item_nbr", "date", "onpromotion"}
+
+    def test_onpromotion_values_preserved(self, tmp_path):
+        """Onpromotion values for future rows are correctly passed through."""
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            df = reader.load(
+                "train",
+                cutoff=pd.Timestamp("2017-07-20"),
+                dev=False,
+                allow_future=True,
+            )
+        # Fixture: 07-20 → False, 07-25 → True, 08-01 → False
+        df_sorted = df.sort_values("date").reset_index(drop=True)
+        assert list(df_sorted["onpromotion"]) == [False, True, False]
+
+    def test_requesting_unit_sales_via_columns_raises(self, tmp_path):
+        """columns= containing unit_sales raises ValueError — the explicit guard."""
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            with pytest.raises(ValueError, match="unit_sales"):
                 reader.load(
                     "train",
-                    cutoff=pd.Timestamp("2017-07-05"),
+                    cutoff=pd.Timestamp("2017-07-20"),
                     dev=False,
                     allow_future=True,
+                    columns=["store_nbr", "item_nbr", "date", "onpromotion", "unit_sales"],
                 )
+
+    def test_columns_on_non_train_future_raises(self, tmp_path):
+        """columns= is invalid outside the train+allow_future path."""
+        test_p = _make_test_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=test_p):
+            with pytest.raises(ValueError, match="only valid for"):
+                reader.load(
+                    "test",
+                    cutoff=pd.Timestamp("2017-08-16"),
+                    dev=False,
+                    allow_future=True,
+                    columns=["store_nbr", "item_nbr"],
+                )
+
+    def test_cutoff_required_for_train_allow_future(self, tmp_path):
+        """Missing cutoff on train+allow_future raises ValueError."""
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            with pytest.raises(ValueError, match="cutoff is required"):
+                reader.load("train", dev=False, allow_future=True)
+
+    def test_cutoff_at_boundary_inclusive(self, tmp_path):
+        """Cutoff date itself is included (>= not >)."""
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            df = reader.load(
+                "train",
+                cutoff=pd.Timestamp("2017-08-01"),
+                dev=False,
+                allow_future=True,
+            )
+        assert len(df) == 1
+        assert df.iloc[0]["date"] == pd.Timestamp("2017-08-01")
 
 
 # ── FileNotFoundError ─────────────────────────────────────────────────────────
