@@ -1,19 +1,17 @@
 """
-Stage 3 — Family 8: External features (oil + transactions).
+Stage 3 — Family 9: Family promo lift.
 
-Adds 4 features to the 77 from Families 1-7 (81 total).  All strictly
-pre-origin (trailing rolling stats ending at the forecast origin).
+Adds 1 feature to the 81 from Families 1-8 (82 total).
 
-  oil_rm30:   30-day trailing mean of Ecuador WTI oil price (dcoilwtico).
-              Same value for all pairs; captures macro demand environment.
-  oil_r7_30:  rm7 / rm30 ratio for oil, clipped [0, 5].  Short-term oil trend.
-  txn_rm30:   30-day trailing mean of store-level daily transactions.
-              Per-store signal; correlates with foot traffic.
-  txn_r7_30:  rm7 / rm30 ratio for transactions, clipped [0, 5].
-              Captures "is the store currently busier than its recent average?"
+  family_promo_lift:
+    Per-family ratio of mean unit_sales on-promotion vs off-promotion,
+    computed from the full pre-cutoff training history (excluding pre-2014
+    rows where onpromotion was untracked).  Clipped to [0.1, 10.0].
+    A constant scalar per (store, item) pair across all horizon dates.
 
-Oil NaN (weekends/holidays) are forward-filled then backward-filled.
-Missing transaction dates are forward-filled then zero-filled.
+    Motivation: exploration report §05 shows lift varies ×0.42–×2.07 across
+    families (BABY CARE to LAWN AND GARDEN).  Families with below-1 lift
+    (clearance dynamics) differ systematically from high-lift families.
 """
 
 from __future__ import annotations
@@ -26,9 +24,9 @@ import lightgbm as lgb
 from dataguard import load, load_items, load_stores
 
 # ── Family 8: External features ───────────────────────────────────────────────
-FAMILY: str = "F8-externals"
+FAMILY: str = "F9-family-promo-lift"
 STAGE_DESCRIPTION: str = (
-    "Stage 3-F8 externals(oil_rm30/r7_30 + txn_rm30/r7_30)"
+    "Stage 3-F9 family_promo_lift(on/off ratio from pre-cutoff history)"
 )
 
 LAGS: list[int] = [1, 7, 14, 21, 28, 35, 42, 49, 56]
@@ -107,6 +105,8 @@ _F8_FEAT_NAMES: list[str] = [
     "txn_rm30", "txn_r7_30",
 ]
 
+_F9_FEAT_NAMES: list[str] = ["family_promo_lift"]
+
 FEATURE_NAMES: list[str] = (
     [f"lag{k}" for k in LAGS]
     + ["dow", "onpromotion"]
@@ -117,6 +117,7 @@ FEATURE_NAMES: list[str] = (
     + _F6_FEAT_NAMES
     + _F7_FEAT_NAMES
     + _F8_FEAT_NAMES
+    + _F9_FEAT_NAMES
 )
 
 
@@ -597,6 +598,33 @@ def lgbm_stage3(
         "txn_r7_30": f8_txn_r7_30_mat,
     }
 
+    # ── 2h. F9: Family promo lift ──────────────────────────────────────────────
+    # Ratio of mean unit_sales on-promo vs off-promo from pre-cutoff history.
+    # Excludes pre-2014 rows (onpromotion untracked = NaN → onpromo_f = 2.0).
+    _lift_source = train_df[train_df["onpromotion"].notna()].merge(
+        items_df[["item_nbr", "family"]], on="item_nbr", how="left"
+    )
+    _lift_grp = (
+        _lift_source.groupby(["family", "onpromotion"])["unit_sales"]
+        .mean()
+        .unstack(fill_value=np.nan)
+    )
+    _family_lift_map: dict = {}
+    for _fam in _lift_grp.index:
+        _off = _lift_grp.loc[_fam].get(False, np.nan)
+        _on  = _lift_grp.loc[_fam].get(True,  np.nan)
+        if np.isnan(float(_off)) or float(_off) < 0.01 or np.isnan(float(_on)):
+            _family_lift_map[_fam] = 1.0
+        else:
+            _family_lift_map[_fam] = float(np.clip(float(_on) / float(_off), 0.1, 10.0))
+    _pair_families = scoring_pairs["item_nbr"].map(
+        items_df.set_index("item_nbr")["family"]
+    ).values
+    f9_lift_vec = np.array(
+        [_family_lift_map.get(f, 1.0) for f in _pair_families], dtype="float32"
+    )
+    f9_lift_mat = np.tile(f9_lift_vec[:, np.newaxis], (1, n_dates))   # (n_pairs, n_dates)
+
     # ── 2e. precompute forward promo count (F4 ALLOWED EXCEPTION) ─────────────
     # promo_fwd16[p, j] = count of promo days in promo_mat[p, j : j+HORIZON].
     # For training origins within the pivot, uses actual promo_mat values.
@@ -661,8 +689,9 @@ def lgbm_stage3(
         f6_feats = [hier_mats[name][:, origs].flatten() for name in _F6_FEAT_NAMES]
         f7_feats = [roll_train[name][:, origs].flatten() for name in _F7_FEAT_NAMES]
         f8_feats = [f8_mats[name][:, origs].flatten() for name in _F8_FEAT_NAMES]
+        f9_feats = [f9_lift_mat[:, origs].flatten()]
 
-        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats + f6_feats + f7_feats + f8_feats)
+        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats + f6_feats + f7_feats + f8_feats + f9_feats)
 
         clf = lgb.LGBMRegressor(**LGB_PARAMS)
         with warnings.catch_warnings():
@@ -743,6 +772,9 @@ def lgbm_stage3(
         txn_r7_30_inf_vec[_mask] = float(np.clip(_rm7 / (_rm30 + 1e-9), 0.0, 5.0))
     f8_inf_feats = [oil_rm30_inf_vec, oil_r7_30_inf_vec, txn_rm30_inf_vec, txn_r7_30_inf_vec]
 
+    # F9: lift is constant across horizon dates — same vector used for every h
+    f9_inf_feats = [f9_lift_vec]
+
     pred_chunks: list[pd.DataFrame] = []
     for h, clf in enumerate(models, start=1):
         d = horizon_dates[h - 1]
@@ -775,7 +807,7 @@ def lgbm_stage3(
             lag_base,
             np.full(n_pairs, dow_val, dtype="float32"),
             onpromo_inf,
-        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats + f6_inf_feats + f7_inf_feats + f8_inf_feats)
+        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats + f6_inf_feats + f7_inf_feats + f8_inf_feats + f9_inf_feats)
 
         if clf is None:
             preds = np.zeros(n_pairs, dtype="float32")
