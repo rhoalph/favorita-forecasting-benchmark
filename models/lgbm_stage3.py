@@ -19,15 +19,11 @@ Missing transaction dates are forward-filled then zero-filled.
 from __future__ import annotations
 
 import warnings
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import lightgbm as lgb
 
-from dataguard import load, load_items
-
-_DATA_DIR = Path(__file__).parent.parent / "data"
+from dataguard import load, load_items, load_stores
 
 # ── Family 8: External features ───────────────────────────────────────────────
 FAMILY: str = "F8-externals"
@@ -503,8 +499,8 @@ def lgbm_stage3(
     roll_train = _rolling_train_mats(sales_mat, promo_mat)
 
     # ── 2c. F5: Calendar precomputation ──────────────────────────────────────────
-    hol_df     = pd.read_parquet(_DATA_DIR / "holidays.parquet")
-    stores_df  = pd.read_parquet(_DATA_DIR / "stores.parquet")
+    hol_df    = load("holidays", dev=dev, allow_future=True)
+    stores_df = load_stores(dev=dev)
     nat_set, reg_set, loc_set = _load_holiday_sets(hol_df)
     store_city  = stores_df.set_index("store_nbr")["city"].to_dict()
     store_state = stores_df.set_index("store_nbr")["state"].to_dict()
@@ -558,7 +554,7 @@ def lgbm_stage3(
     # ── 2g. F8: External feature matrices (oil + transactions) ──────────────────
     # Oil: global scalar series; NaN (weekends/holidays) forward-filled then backward-filled.
     oil_raw = (
-        pd.read_parquet(_DATA_DIR / "oil.parquet")
+        load("oil", cutoff=cutoff, dev=dev)
         .set_index("date")["dcoilwtico"]
         .reindex(pivot_dates)
         .ffill().bfill()
@@ -573,7 +569,7 @@ def lgbm_stage3(
     f8_oil_r7_30_mat = np.tile(_oil_r7_30_v, (n_pairs, 1))
 
     # Transactions: per-store daily counts; missing dates forward-filled then zero-filled.
-    txn_raw = pd.read_parquet(_DATA_DIR / "transactions.parquet")
+    txn_raw = load("transactions", cutoff=cutoff, dev=dev)
     _ust = scoring_pairs["store_nbr"].unique()   # unique stores in dev slice
     txn_wide = (
         txn_raw.pivot_table(index="store_nbr", columns="date", values="transactions", aggfunc="sum")
