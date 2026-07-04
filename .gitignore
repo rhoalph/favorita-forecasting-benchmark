@@ -1,0 +1,36 @@
+# Raw data and parquet outputs — never version-control large binaries
+raw/
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+build/
+*.so
+
+# Jupyter / IPython
+.ipynb_checkpoints/
+*.ipynb
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp / scratch
+*.tmp
+*.log
+/tmp/

@@ -1,0 +1,147 @@
+"""
+Unit tests for dataguard — uses synthetic in-memory data, no real files.
+
+Tests are written against the reader functions directly, patching
+_parquet_path to return temp parquet files.
+"""
+
+from __future__ import annotations
+
+import math
+import pytest
+import pandas as pd
+import numpy as np
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import dataguard.reader as reader
+
+
+# ── fixture helpers ───────────────────────────────────────────────────────────
+
+def _make_train_parquet(tmp_path: Path) -> Path:
+    df = pd.DataFrame({
+        "id": [0, 1, 2, 3, 4],
+        "date": pd.to_datetime(["2017-07-01", "2017-07-10", "2017-07-20",
+                                "2017-07-25", "2017-08-01"]),
+        "store_nbr": pd.array([1, 1, 1, 1, 1], dtype="int8"),
+        "item_nbr": pd.array([100, 100, 100, 100, 100], dtype="int32"),
+        "unit_sales": pd.array([5.0, 3.0, 7.0, 2.0, 9.0], dtype="float32"),
+        "onpromotion": pd.array([False, True, False, True, False], dtype="boolean"),
+    })
+    p = tmp_path / "train.parquet"
+    df.to_parquet(p, index=False)
+    return p
+
+
+def _make_test_parquet(tmp_path: Path) -> Path:
+    df = pd.DataFrame({
+        "id": [10, 11, 12],
+        "date": pd.to_datetime(["2017-08-16", "2017-08-17", "2017-08-18"]),
+        "store_nbr": pd.array([1, 1, 1], dtype="int8"),
+        "item_nbr": pd.array([100, 100, 100], dtype="int32"),
+        "onpromotion": pd.array([True, False, True], dtype="boolean"),
+    })
+    p = tmp_path / "test.parquet"
+    df.to_parquet(p, index=False)
+    return p
+
+
+def _make_stores_parquet(tmp_path: Path) -> Path:
+    df = pd.DataFrame({"store_nbr": [1, 2], "city": ["A", "B"],
+                       "state": ["S1", "S2"], "type": ["C", "B"], "cluster": [7, 10]})
+    p = tmp_path / "stores.parquet"
+    df.to_parquet(p, index=False)
+    return p
+
+
+# ── tests for load() ──────────────────────────────────────────────────────────
+
+class TestLoad:
+    def test_cutoff_excludes_rows_on_or_after(self, tmp_path):
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            df = reader.load("train", cutoff=pd.Timestamp("2017-07-20"), dev=False)
+        # Should include 2017-07-01 and 2017-07-10 only (strictly before 2017-07-20)
+        assert len(df) == 2
+        assert df["date"].max() < pd.Timestamp("2017-07-20")
+
+    def test_cutoff_as_string(self, tmp_path):
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            df = reader.load("train", "2017-07-20", dev=False)
+        assert len(df) == 2
+
+    def test_cutoff_required_for_dated_table(self, tmp_path):
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            with pytest.raises(ValueError, match="cutoff is required"):
+                reader.load("train", dev=False)
+
+    def test_static_table_no_cutoff_needed(self, tmp_path):
+        stores_p = _make_stores_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=stores_p):
+            df = reader.load("stores", dev=False)
+        assert len(df) == 2  # all rows returned
+
+    def test_all_rows_before_cutoff_returned(self, tmp_path):
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            # cutoff far in future — all 5 rows returned
+            df = reader.load("train", cutoff=pd.Timestamp("2099-01-01"), dev=False)
+        assert len(df) == 5
+
+    def test_cutoff_at_exact_date_excludes_that_date(self, tmp_path):
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            # 2017-07-10 exists; cutoff=2017-07-10 should exclude it
+            df = reader.load("train", cutoff=pd.Timestamp("2017-07-10"), dev=False)
+        assert all(df["date"] < pd.Timestamp("2017-07-10"))
+        assert len(df) == 1  # only 2017-07-01
+
+
+class TestLeakageException:
+    """Tests for the test-table onpromotion exception."""
+
+    def test_allow_future_onpromotion_on_test_returns_all_rows(self, tmp_path):
+        test_p = _make_test_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=test_p):
+            df = reader.load(
+                "test",
+                cutoff=pd.Timestamp("2017-08-16"),  # would normally exclude these rows
+                dev=False,
+                allow_future_onpromotion=True,
+            )
+        # All 3 rows returned despite cutoff, because of the documented exception
+        assert len(df) == 3
+
+    def test_allow_future_onpromotion_on_non_test_raises(self, tmp_path):
+        train_p = _make_train_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=train_p):
+            with pytest.raises(ValueError, match="only valid for table='test'"):
+                reader.load(
+                    "train",
+                    cutoff=pd.Timestamp("2017-07-20"),
+                    dev=False,
+                    allow_future_onpromotion=True,
+                )
+
+    def test_without_flag_test_is_cutoff_filtered(self, tmp_path):
+        test_p = _make_test_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=test_p):
+            df = reader.load(
+                "test",
+                cutoff=pd.Timestamp("2017-08-17"),
+                dev=False,
+                allow_future_onpromotion=False,
+            )
+        # Only row with date < 2017-08-17 should survive
+        assert len(df) == 1
+        assert df.iloc[0]["date"] == pd.Timestamp("2017-08-16")
+
+
+class TestFileNotFound:
+    def test_missing_parquet_raises(self):
+        with pytest.raises(FileNotFoundError):
+            reader.load("train", cutoff=pd.Timestamp("2020-01-01"), dev=False)
