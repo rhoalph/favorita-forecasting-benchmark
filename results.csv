@@ -1,1 +1,4 @@
 date,git_hash,description,local_score
+2026-07-04,1f6934a,Stage 1 zero forecast (sanity floor),1.121435
+2026-07-04,1f6934a,Stage 1 moving average 56d,0.745732
+2026-07-04,1f6934a,Stage 1 seasonal naive same-weekday 8w,0.709170
