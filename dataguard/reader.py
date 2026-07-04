@@ -32,6 +32,12 @@ Three tables may be loaded for future dates via allow_future=True:
 
 No other table accepts allow_future=True.  Oil prices and transaction
 counts are genuinely unknowable in advance and remain strictly filtered.
+
+EXCEPTION 4 — scoring manifest (no code change required, see __init__.py):
+  test.csv's set of (store, item, date) triples is prediction-time knowledge.
+  Using the manifest to define the training population, the scoring loop, or
+  hierarchy peer sets is not leakage.  Membership carries no forward-looking
+  signal; only the onpromotion column does (covered by Exception 1).
 """
 
 from __future__ import annotations

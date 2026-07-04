@@ -34,6 +34,22 @@ EXCEPTION 3 — train table / onpromotion for forecast horizon:
 All three exceptions use the same flag: allow_future=True.
 It is rejected (ValueError) for all other tables — oil prices and
 transaction counts are genuinely unknowable in advance.
+
+EXCEPTION 4 — test.csv scoring manifest (assortment is known at forecast time):
+  test.csv's set of (store, item, date) triples is prediction-time knowledge.
+  Kaggle releases test.csv at the start of the forecast window; a real
+  retailer knows its own assortment and which products it will sell in
+  which stores.  Using the scoring manifest to define:
+    • the training population (dense pivot includes all test pairs)
+    • hierarchy peer sets (F6 group-mean features aggregate over test pairs)
+    • the inference scoring loop
+  is therefore not leakage — it mirrors information available to any
+  operational forecasting system at runtime.
+
+  This exception requires no allow_future flag and no code change in
+  dataguard; it is a documented rationale for existing behaviour.
+  The only column from test.csv that carries forward-looking signal is
+  onpromotion (covered by Exception 1).  Membership alone carries none.
 """
 
 from dataguard.reader import load, load_stores, load_items  # noqa: F401
