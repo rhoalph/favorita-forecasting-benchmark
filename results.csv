@@ -8,3 +8,4 @@ date,git_hash,description,local_score
 2026-07-04,94c710e,"Stage 3-F3 trend(diffs/ratios rm7-14-30-60-140 + slope7 + slope14)",0.518211
 2026-07-04,98f2983,"Stage 3-F4 promotions(share@7/14/30d + days_since + fwd_count16)",0.514535
 2026-07-04,952f55b,"Stage 3-F5 calendar(dom+month+payday+nat_hol+quake+reg+local)",0.514212
+2026-07-04,99b8772,"Stage 3-F6 hierarchy(store/item/family/class/cluster agg rm30)",0.513483
