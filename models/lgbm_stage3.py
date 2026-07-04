@@ -1,24 +1,31 @@
 """
-Stage 3 — Family 4: Promotion pattern features.
+Stage 3 — Family 5: Calendar features.
 
-Adds 5 features to the 54 from Families 1-3 (59 total):
+Adds 9 features to the 59 from Families 1-4 (68 total).  All are computed at
+the TARGET prediction date (not the forecast origin), matching dow/onpromotion.
 
-  promo_share{7,14,30}: fraction of trailing w days this pair was on promotion.
-    Distinct from promo_mean{w} (conditional mean sales) — captures scheduling pattern.
-    Pre-origin only; no future information.
+  dom:                day-of-month (1–31).
+  month:              calendar month (1–12).
+  days_to_payday:     min(|dom−1|, |dom−15|, last_day−dom); capped at 7.
+                      Captures proximity to Ecuadorian paydays (1st, 15th, EOM).
+  is_nat_holiday:     1 if date is a National Holiday/Transfer/Additional/Bridge.
+  days_to_nat_hol:    days until next national holiday, capped at 5.
+  days_since_nat_hol: days since last national holiday, capped at 5.
+  is_earthquake:      1 if within Terremoto Manabi anomaly window 2016-04-16 to
+                      2016-05-16 (flagged as Events in holidays.parquet).
+  is_regional_holiday:1 if the store's state (e.g. Pastaza, Los Rios) has a
+                      Regional holiday that day.
+  is_local_holiday:   1 if the store's city (e.g. Puyo, Babahoyo) has a Local
+                      holiday that day.
 
-  days_since_promo: days since last promo day before origin, capped at TRAIN_DAYS.
-    Captures recency of last promotional event.
-
-  promo_count_fwd16: count of promo days in the 16-day prediction window.
-    LEAKAGE NOTE — ALLOWED EXCEPTION: uses competition-provided onpromotion for the
-    forecast horizon (train.csv future rows via dataguard EXCEPTION 3 for backtest;
-    test.csv via EXCEPTION 1 for submission). Only onpromotion is used, never unit_sales.
+Regional/local features are per-pair (store-level lookup against stores.parquet
+and holidays.parquet), not per-date scalars.
 """
 
 from __future__ import annotations
 
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -26,10 +33,12 @@ import lightgbm as lgb
 
 from dataguard import load, load_items
 
-# ── Family 4: Promotion pattern features ─────────────────────────────────────
-FAMILY: str = "F4-promotions"
+_DATA_DIR = Path(__file__).parent.parent / "data"
+
+# ── Family 5: Calendar features ───────────────────────────────────────────────
+FAMILY: str = "F5-calendar"
 STAGE_DESCRIPTION: str = (
-    "Stage 3-F4 promotions(share@7/14/30d + days_since + fwd_count16)"
+    "Stage 3-F5 calendar(dom+month+payday+nat_hol+quake+reg+local)"
 )
 
 LAGS: list[int] = [1, 7, 14, 21, 28, 35, 42, 49, 56]
@@ -80,10 +89,17 @@ _TREND_FEAT_NAMES: list[str] = (
 )
 
 _F4_FEAT_NAMES: list[str] = (
-    [f"promo_share{w}" for w in _PROMO_SHARE_WINDOWS]  # trailing promo rate (pre-origin)
-    + ["days_since_promo"]                              # recency of last promo (pre-origin)
-    + ["promo_count_fwd16"]                             # ALLOWED EXCEPTION: future promo count
+    [f"promo_share{w}" for w in _PROMO_SHARE_WINDOWS]
+    + ["days_since_promo"]
+    + ["promo_count_fwd16"]
 )
+
+_F5_FEAT_NAMES: list[str] = [
+    "dom", "month", "days_to_payday",
+    "is_nat_holiday", "days_to_nat_hol", "days_since_nat_hol",
+    "is_earthquake",
+    "is_regional_holiday", "is_local_holiday",
+]
 
 FEATURE_NAMES: list[str] = (
     [f"lag{k}" for k in LAGS]
@@ -91,6 +107,7 @@ FEATURE_NAMES: list[str] = (
     + _ROLL_FEAT_NAMES
     + _TREND_FEAT_NAMES
     + _F4_FEAT_NAMES
+    + _F5_FEAT_NAMES
 )
 
 
@@ -238,6 +255,72 @@ def _rolling_inf_vecs(
     return out
 
 
+# ── F5: Calendar helpers ─────────────────────────────────────────────────────
+_HOL_TYPES    = frozenset({"Holiday", "Transfer", "Additional", "Bridge"})
+_QUAKE_START  = pd.Timestamp("2016-04-16").date()
+_QUAKE_END    = pd.Timestamp("2016-05-16").date()
+_HOL_DIST_CAP = 5   # max days reported to/from nearest national holiday
+
+
+def _load_holiday_sets(hol: pd.DataFrame) -> tuple[set, set, set]:
+    """
+    Parse holidays DataFrame into three frozensets used by calendar features.
+    Returns: (nat_set, reg_set, loc_set).
+      nat_set: {date} — national holiday observances
+      reg_set: {(locale_name, date)} — regional holiday observances
+      loc_set: {(locale_name, date)} — local holiday observances
+    Earthquake Events are excluded (flagged via _QUAKE_START/_QUAKE_END instead).
+    """
+    obs = hol[hol["type"].isin(_HOL_TYPES)]
+    nat_set = set(obs[obs["locale"] == "National"]["date"].dt.date)
+    reg = obs[obs["locale"] == "Regional"]
+    reg_set = set(zip(reg["locale_name"].astype(str), reg["date"].dt.date))
+    loc = obs[obs["locale"] == "Local"]
+    loc_set = set(zip(loc["locale_name"].astype(str), loc["date"].dt.date))
+    return nat_set, reg_set, loc_set
+
+
+def _nat_hol_dists(
+    dates: pd.DatetimeIndex, nat_set: set, cap: int = _HOL_DIST_CAP
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    For each date return (days_to_next_holiday, days_since_last_holiday).
+    Both capped at `cap`.  Value = cap when no holiday found within cap days.
+    Uses ordinal arithmetic for speed; O(n × log H) via searchsorted.
+    """
+    nat_ord = np.array(sorted(d.toordinal() for d in nat_set))
+    d_ord   = np.array([d.date().toordinal() for d in dates])
+    n = len(d_ord)
+
+    idx = np.searchsorted(nat_ord, d_ord)  # insertion point in sorted nat_ord
+
+    # days to next: nat_ord[idx] - d_ord (idx < len → holiday exists at or after d)
+    days_to = np.full(n, float(cap), dtype="float32")
+    has_next = idx < len(nat_ord)
+    days_to[has_next] = np.minimum(
+        (nat_ord[idx[has_next]] - d_ord[has_next]).astype("float32"), cap
+    )
+
+    # days since last: d_ord - nat_ord[idx-1] (idx > 0 → holiday exists at or before d)
+    days_from = np.full(n, float(cap), dtype="float32")
+    has_prev = idx > 0
+    days_from[has_prev] = np.minimum(
+        (d_ord[has_prev] - nat_ord[idx[has_prev] - 1]).astype("float32"), cap
+    )
+
+    return days_to, days_from
+
+
+def _payday_prox(dates: pd.DatetimeIndex, cap: int = 7) -> np.ndarray:
+    """Min(|dom−1|, |dom−15|, last_day−dom) for each date, capped at cap."""
+    out = np.empty(len(dates), dtype="float32")
+    for i, d in enumerate(dates):
+        dom  = d.day
+        last = d.days_in_month
+        out[i] = float(min(dom - 1, abs(dom - 15), last - dom, cap))
+    return out
+
+
 def _promo_float(col: pd.Series) -> np.ndarray:
     """Encode boolean/NA onpromotion: True→1.0, False→0.0, NA→PROMO_NA_CODE."""
     not_na = col.notna().values
@@ -330,7 +413,38 @@ def lgbm_stage3(
     # ── 2b. precompute rolling stat matrices ──────────────────────────────────
     roll_train = _rolling_train_mats(sales_mat, promo_mat)
 
-    # ── 2c. precompute forward promo count (F4 ALLOWED EXCEPTION) ─────────────
+    # ── 2c. F5: Calendar precomputation ──────────────────────────────────────────
+    hol_df     = pd.read_parquet(_DATA_DIR / "holidays.parquet")
+    stores_df  = pd.read_parquet(_DATA_DIR / "stores.parquet")
+    nat_set, reg_set, loc_set = _load_holiday_sets(hol_df)
+    store_city  = stores_df.set_index("store_nbr")["city"].to_dict()
+    store_state = stores_df.set_index("store_nbr")["state"].to_dict()
+
+    # Scalar calendar vectors over pivot_dates (n_dates,)
+    pivot_dom    = pivot_dates.day.values.astype("float32")
+    pivot_month  = pivot_dates.month.values.astype("float32")
+    pivot_payday = _payday_prox(pivot_dates)
+    pivot_nat_hol = np.array([1.0 if d.date() in nat_set else 0.0 for d in pivot_dates], "float32")
+    pivot_quake   = np.array(
+        [1.0 if _QUAKE_START <= d.date() <= _QUAKE_END else 0.0 for d in pivot_dates], "float32"
+    )
+    pivot_days_to, pivot_days_from = _nat_hol_dists(pivot_dates, nat_set)
+
+    # Per-pair store holiday arrays (n_pairs, n_dates) — identical within same store
+    _unique_stores = scoring_pairs["store_nbr"].unique()
+    _store_reg = {
+        s: np.array([1.0 if (store_state[s], d.date()) in reg_set else 0.0 for d in pivot_dates], "float32")
+        for s in _unique_stores
+    }
+    _store_loc = {
+        s: np.array([1.0 if (store_city[s], d.date()) in loc_set else 0.0 for d in pivot_dates], "float32")
+        for s in _unique_stores
+    }
+    pair_stores_arr = scoring_pairs["store_nbr"].values
+    pair_reg_hol = np.vstack([_store_reg[s] for s in pair_stores_arr])   # (n_pairs, n_dates)
+    pair_loc_hol = np.vstack([_store_loc[s] for s in pair_stores_arr])   # (n_pairs, n_dates)
+
+    # ── 2e. precompute forward promo count (F4 ALLOWED EXCEPTION) ─────────────
     # promo_fwd16[p, j] = count of promo days in promo_mat[p, j : j+HORIZON].
     # For training origins within the pivot, uses actual promo_mat values.
     # For origins near pivot end, window is truncated (defaults to 0 for missing days).
@@ -378,7 +492,20 @@ def lgbm_stage3(
             + [promo_fwd16_mat[:, origs].flatten()]
         )
 
-        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats)
+        # F5: Calendar features at TARGET dates (pivot_dates[t_idx])
+        f5_feats = [
+            np.tile(pivot_dom[t_idx],    n_pairs),
+            np.tile(pivot_month[t_idx],  n_pairs),
+            np.tile(pivot_payday[t_idx], n_pairs),
+            np.tile(pivot_nat_hol[t_idx], n_pairs),
+            np.tile(pivot_days_to[t_idx], n_pairs),
+            np.tile(pivot_days_from[t_idx], n_pairs),
+            np.tile(pivot_quake[t_idx],  n_pairs),
+            pair_reg_hol[:, t_idx].flatten(),
+            pair_loc_hol[:, t_idx].flatten(),
+        ]
+
+        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats)
 
         clf = lgb.LGBMRegressor(**LGB_PARAMS)
         with warnings.catch_warnings():
@@ -440,11 +567,28 @@ def lgbm_stage3(
         )
         roll_inf_feats  = [roll_inf[name] for name in _ROLL_FEAT_NAMES]
         trend_inf_feats = [roll_inf[name] for name in _TREND_FEAT_NAMES]
+
+        # F5: Calendar features at this horizon date
+        d_date = d.date()
+        d_idx  = pd.DatetimeIndex([d])
+        _dt, _df = _nat_hol_dists(d_idx, nat_set)
+        f5_inf_feats = [
+            np.full(n_pairs, float(d.day),   "float32"),
+            np.full(n_pairs, float(d.month), "float32"),
+            np.full(n_pairs, _payday_prox(d_idx)[0], "float32"),
+            np.full(n_pairs, 1.0 if d_date in nat_set else 0.0, "float32"),
+            np.full(n_pairs, _dt[0],  "float32"),
+            np.full(n_pairs, _df[0],  "float32"),
+            np.full(n_pairs, 1.0 if _QUAKE_START <= d_date <= _QUAKE_END else 0.0, "float32"),
+            np.array([1.0 if (store_state[s], d_date) in reg_set else 0.0 for s, _ in pairs_list], "float32"),
+            np.array([1.0 if (store_city[s],  d_date) in loc_set else 0.0 for s, _ in pairs_list], "float32"),
+        ]
+
         X_inf = np.column_stack([
             lag_base,
             np.full(n_pairs, dow_val, dtype="float32"),
             onpromo_inf,
-        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats)
+        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats)
 
         if clf is None:
             preds = np.zeros(n_pairs, dtype="float32")
