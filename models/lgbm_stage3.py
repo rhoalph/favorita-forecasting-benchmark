@@ -563,8 +563,11 @@ def lgbm_stage3(
         .values.astype("float32")
     )
     _oil_s       = pd.Series(oil_raw)
-    _oil_rm30_v  = _oil_s.rolling(30, min_periods=1).mean().shift(1).bfill().values.astype("float32")
-    _oil_rm7_v   = _oil_s.rolling(7,  min_periods=1).mean().shift(1).bfill().values.astype("float32")
+    # shift(1) makes rm30[t] = trailing mean ending at t-1 (strictly pre-origin).
+    # ffill() rather than bfill() so the boundary NaN at position 0 is filled
+    # from before (earliest known value), not from position 1 (a future value).
+    _oil_rm30_v  = _oil_s.rolling(30, min_periods=1).mean().shift(1).ffill().fillna(oil_raw[0]).values.astype("float32")
+    _oil_rm7_v   = _oil_s.rolling(7,  min_periods=1).mean().shift(1).ffill().fillna(oil_raw[0]).values.astype("float32")
     _oil_r7_30_v = np.clip(_oil_rm7_v / (_oil_rm30_v + 1e-9), 0.0, 5.0).astype("float32")
     f8_oil_rm30_mat  = np.tile(_oil_rm30_v,  (n_pairs, 1))
     f8_oil_r7_30_mat = np.tile(_oil_r7_30_v, (n_pairs, 1))

@@ -42,6 +42,8 @@ import lightgbm as lgb
 
 from dataguard import load, load_items
 
+PROMO_NA_CODE: float = 2.0   # pre-2014 untracked — mirrors Stage 3 convention
+
 LAGS: list[int] = [1, 7, 14, 28]
 HORIZON: int = 16
 TRAIN_DAYS: int = 56   # target-date window (weeks of training examples per model)
@@ -111,7 +113,7 @@ def lgbm_stage2(
     train_df["onpromo_f"] = (
         train_df["onpromotion"]
         .map({True: 1.0, False: 0.0})
-        .fillna(0.0)
+        .fillna(PROMO_NA_CODE)   # pre-2014 untracked rows → 2.0, not 0.0
         .astype("float32")
     )
 
@@ -209,7 +211,7 @@ def lgbm_stage2(
     test_promo_lookup: dict = (
         test_df.set_index(["store_nbr", "item_nbr", "date"])["onpromotion"]
         .map({True: 1.0, False: 0.0})
-        .fillna(0.0)
+        .fillna(PROMO_NA_CODE)   # untracked in test → 2.0, consistent with Stage 3
         .to_dict()
     )
 
