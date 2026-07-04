@@ -11,3 +11,4 @@ date,git_hash,description,local_score
 2026-07-04,99b8772,"Stage 3-F6 hierarchy(store/item/family/class/cluster agg rm30)",0.513483
 2026-07-04,1198247,"Stage 3-F7 sparsity(days_since_first/last_sale + zero_share30/140)",0.512866
 2026-07-04,8c98a2c,"Stage 3-F8 externals(oil_rm30/r7_30 + txn_rm30/r7_30)",0.512736
+2026-07-04,1fca139,"dataguard routing fix: oil+txn via load(); lint test (score unchanged 0.512736)",0.512736
