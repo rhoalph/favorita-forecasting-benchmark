@@ -1,18 +1,16 @@
 """
-Stage 3 — Family 6: Hierarchy aggregate features.
+Stage 3 — Family 7: Sparsity features.
 
-Adds 5 features to the 68 from Families 1-5 (73 total).  Each feature is the
-group mean of rm30 across siblings at a given hierarchy level, computed at the
-forecast origin (strictly pre-origin, since rm30 itself is .shift(1)-based).
+Adds 4 features to the 73 from Families 1-6 (77 total).  All are computed at
+the forecast origin from sales_mat columns strictly before origin (pre-origin).
 
-  store_agg_rm30:   mean rm30 across all items in this store.
-  item_agg_rm30:    mean rm30 across all stores carrying this item.
-  family_agg_rm30:  mean rm30 across all (store, item) pairs in this product family.
-  class_agg_rm30:   mean rm30 across all (store, item) pairs in this product class.
-  cluster_agg_rm30: mean rm30 across all (store, item) pairs in this store cluster.
-
-Uses rm30 as the base because it is the top-1 feature by gain (~26%) across all
-prior families; its aggregates carry demand signal at each organisational level.
+  days_since_first_sale: days since first nonzero sale in the pivot window;
+                         capped at n_dates (267).  Proxy for product age / listing.
+  days_since_last_sale:  days since most recent nonzero sale, capped at TRAIN_DAYS.
+                         High value → item is currently inactive / seasonal gap.
+  zero_share30:          fraction of the last 30 days where sales == 0.
+  zero_share140:         fraction of the last 140 days where sales == 0.
+                         Together these capture short- and long-run intermittency.
 """
 
 from __future__ import annotations
@@ -28,10 +26,10 @@ from dataguard import load, load_items
 
 _DATA_DIR = Path(__file__).parent.parent / "data"
 
-# ── Family 6: Hierarchy aggregate features ────────────────────────────────────
-FAMILY: str = "F6-hierarchy"
+# ── Family 7: Sparsity features ───────────────────────────────────────────────
+FAMILY: str = "F7-sparsity"
 STAGE_DESCRIPTION: str = (
-    "Stage 3-F6 hierarchy(store/item/family/class/cluster agg rm30)"
+    "Stage 3-F7 sparsity(days_since_first/last_sale + zero_share30/140)"
 )
 
 LAGS: list[int] = [1, 7, 14, 21, 28, 35, 42, 49, 56]
@@ -99,6 +97,12 @@ _F6_FEAT_NAMES: list[str] = [
     "family_agg_rm30", "class_agg_rm30", "cluster_agg_rm30",
 ]
 
+_F7_ZERO_WINDOWS: list[int] = [30, 140]
+_F7_FEAT_NAMES: list[str] = (
+    ["days_since_first_sale", "days_since_last_sale"]
+    + [f"zero_share{w}" for w in _F7_ZERO_WINDOWS]
+)
+
 FEATURE_NAMES: list[str] = (
     [f"lag{k}" for k in LAGS]
     + ["dow", "onpromotion"]
@@ -107,6 +111,7 @@ FEATURE_NAMES: list[str] = (
     + _F4_FEAT_NAMES
     + _F5_FEAT_NAMES
     + _F6_FEAT_NAMES
+    + _F7_FEAT_NAMES
 )
 
 
@@ -189,6 +194,40 @@ def _rolling_train_mats(
     dsp = np.where(np.isnan(dsp), float(TRAIN_DAYS), dsp)
     out["days_since_promo"] = np.clip(dsp, 0.0, float(TRAIN_DAYS)).T.astype("float32")
 
+    # ── F7: Sparsity ──────────────────────────────────────────────────────────
+    nonzero = (sales > 0)   # (n_pairs, n_dates) bool
+    j_idx   = np.arange(n_dates, dtype="float64")
+
+    # days_since_first_sale[p, j]: strictly before j
+    has_any   = nonzero.any(axis=1)   # (n_pairs,)
+    first_pos = np.where(has_any, np.argmax(nonzero, axis=1), n_dates).astype("float64")
+    dsf = np.where(
+        first_pos[:, None] < j_idx[None, :],
+        j_idx[None, :] - first_pos[:, None],
+        j_idx[None, :],
+    )
+    out["days_since_first_sale"] = np.clip(dsf, 0, n_dates).astype("float32")
+
+    # days_since_last_sale[p, j]: last nonzero strictly before j, cap TRAIN_DAYS
+    last_pos_mat = (
+        pd.DataFrame(np.where(nonzero.T, j_idx[:, None], np.nan))
+        .ffill().shift(1).values.T   # (n_pairs, n_dates)
+    )
+    dsl = np.where(
+        np.isnan(last_pos_mat),
+        float(TRAIN_DAYS),
+        j_idx[None, :] - last_pos_mat,
+    )
+    out["days_since_last_sale"] = np.clip(dsl, 0, TRAIN_DAYS).astype("float32")
+
+    # zero_share: fraction of trailing w days with zero sales (pre-origin)
+    zi = pd.DataFrame((sales == 0).astype("float32").T)   # (n_dates, n_pairs)
+    for w in _F7_ZERO_WINDOWS:
+        out[f"zero_share{w}"] = (
+            zi.rolling(w, min_periods=1).mean().shift(1).fillna(1.0)
+            .values.T.astype("float32")
+        )
+
     return out
 
 
@@ -250,6 +289,27 @@ def _rolling_inf_vecs(
     dsp_inf = np.where(has_promo, 1 + k_from_right, TRAIN_DAYS)
     out["days_since_promo"] = np.clip(dsp_inf, 0, TRAIN_DAYS).astype("float32")
     # NOTE: promo_count_fwd16 requires horizon_dates; computed in lgbm_stage3().
+
+    # ── F7: Sparsity (inference) ──────────────────────────────────────────────
+    nonzero_inf = (sales > 0)   # (n_pairs, n_dates)
+    has_any_inf = nonzero_inf.any(axis=1)
+
+    first_pos_inf = np.where(has_any_inf, np.argmax(nonzero_inf, axis=1), n_dates)
+    out["days_since_first_sale"] = np.clip(
+        np.where(has_any_inf, n_dates - first_pos_inf, n_dates).astype("float32"),
+        0, n_dates,
+    )
+
+    # k_from_right_sale: 0 → yesterday was a nonzero sale
+    k_from_right_sale = np.argmax(nonzero_inf[:, ::-1], axis=1)
+    out["days_since_last_sale"] = np.clip(
+        np.where(has_any_inf, 1 + k_from_right_sale, TRAIN_DAYS).astype("float32"),
+        0, TRAIN_DAYS,
+    )
+
+    for w in _F7_ZERO_WINDOWS:
+        sl = sales[:, max(0, n_dates - w) : n_dates]
+        out[f"zero_share{w}"] = (sl == 0).mean(axis=1).astype("float32")
 
     return out
 
@@ -548,8 +608,9 @@ def lgbm_stage3(
         ]
 
         f6_feats = [hier_mats[name][:, origs].flatten() for name in _F6_FEAT_NAMES]
+        f7_feats = [roll_train[name][:, origs].flatten() for name in _F7_FEAT_NAMES]
 
-        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats + f6_feats)
+        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats + f4_feats + f5_feats + f6_feats + f7_feats)
 
         clf = lgb.LGBMRegressor(**LGB_PARAMS)
         with warnings.catch_warnings():
@@ -610,6 +671,9 @@ def lgbm_stage3(
         _hier_agg_vec(rm30_inf, grp_cluster),
     ]
 
+    # F7: Sparsity at inference — computed once (all from roll_inf, fixed at cutoff)
+    f7_inf_feats = [roll_inf[name] for name in _F7_FEAT_NAMES]
+
     pred_chunks: list[pd.DataFrame] = []
     for h, clf in enumerate(models, start=1):
         d = horizon_dates[h - 1]
@@ -642,7 +706,7 @@ def lgbm_stage3(
             lag_base,
             np.full(n_pairs, dow_val, dtype="float32"),
             onpromo_inf,
-        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats + f6_inf_feats)
+        ] + roll_inf_feats + trend_inf_feats + f4_inf_feats + f5_inf_feats + f6_inf_feats + f7_inf_feats)
 
         if clf is None:
             preds = np.zeros(n_pairs, dtype="float32")
