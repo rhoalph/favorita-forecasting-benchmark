@@ -64,14 +64,31 @@ def test_dataguard_cutoff_on_real_dev_train():
     assert df["date"].max() < cutoff
 
 
-def test_dataguard_future_onpromotion_on_real_test():
+def test_dataguard_allow_future_on_real_test():
     from dataguard import load
     # Without flag: date < 2017-08-16 returns empty (test starts 2017-08-16)
     df_filtered = load("test", cutoff=pd.Timestamp("2017-08-16"), dev=True)
     assert len(df_filtered) == 0
-    # With flag: all test rows returned
-    df_full = load("test", dev=True, allow_future_onpromotion=True)
+    # With flag: all test rows returned (onpromotion exception)
+    df_full = load("test", dev=True, allow_future=True)
     assert len(df_full) > 0
+
+
+def test_dataguard_allow_future_on_real_holidays():
+    from dataguard import load
+    # Holidays start 2012-03-02; use a cutoff before that so filtered result is empty
+    cutoff = pd.Timestamp("2012-01-01")
+    df_filtered = load("holidays", cutoff=cutoff, dev=True)
+    assert len(df_filtered) == 0
+    # With flag: full calendar returned regardless of cutoff
+    df_full = load("holidays", dev=True, allow_future=True)
+    assert len(df_full) > 0
+
+
+def test_dataguard_allow_future_rejected_for_oil():
+    from dataguard import load
+    with pytest.raises(ValueError, match="only valid for tables"):
+        load("oil", cutoff=pd.Timestamp("2017-07-05"), dev=True, allow_future=True)
 
 
 # ── dtype sanity ──────────────────────────────────────────────────────────────
@@ -94,7 +111,7 @@ def test_nwrmsle_import_and_runs():
 
 def test_backtest_with_zero_predictor():
     """Backtest driver runs end-to-end with a trivial always-zero model."""
-    from eval import backtest
+    from eval.backtest import backtest
 
     def zero_model(cutoff, horizon_dates, dev):
         train = pd.read_parquet(DEV / "train.parquet",

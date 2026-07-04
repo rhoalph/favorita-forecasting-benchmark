@@ -7,7 +7,6 @@ _parquet_path to return temp parquet files.
 
 from __future__ import annotations
 
-import math
 import pytest
 import pandas as pd
 import numpy as np
@@ -48,6 +47,20 @@ def _make_test_parquet(tmp_path: Path) -> Path:
     return p
 
 
+def _make_holidays_parquet(tmp_path: Path) -> Path:
+    df = pd.DataFrame({
+        "date": pd.to_datetime(["2017-07-01", "2017-08-10", "2017-09-01"]),
+        "type": ["Holiday", "Holiday", "Holiday"],
+        "locale": ["National", "National", "National"],
+        "locale_name": ["Ecuador", "Ecuador", "Ecuador"],
+        "description": ["New Year", "Independence", "Labour"],
+        "transferred": [False, False, False],
+    })
+    p = tmp_path / "holidays.parquet"
+    df.to_parquet(p, index=False)
+    return p
+
+
 def _make_stores_parquet(tmp_path: Path) -> Path:
     df = pd.DataFrame({"store_nbr": [1, 2], "city": ["A", "B"],
                        "state": ["S1", "S2"], "type": ["C", "B"], "cluster": [7, 10]})
@@ -56,14 +69,13 @@ def _make_stores_parquet(tmp_path: Path) -> Path:
     return p
 
 
-# ── tests for load() ──────────────────────────────────────────────────────────
+# ── tests for load() with cutoff ──────────────────────────────────────────────
 
 class TestLoad:
     def test_cutoff_excludes_rows_on_or_after(self, tmp_path):
         train_p = _make_train_parquet(tmp_path)
         with patch.object(reader, "_parquet_path", return_value=train_p):
             df = reader.load("train", cutoff=pd.Timestamp("2017-07-20"), dev=False)
-        # Should include 2017-07-01 and 2017-07-10 only (strictly before 2017-07-20)
         assert len(df) == 2
         assert df["date"].max() < pd.Timestamp("2017-07-20")
 
@@ -83,49 +95,35 @@ class TestLoad:
         stores_p = _make_stores_parquet(tmp_path)
         with patch.object(reader, "_parquet_path", return_value=stores_p):
             df = reader.load("stores", dev=False)
-        assert len(df) == 2  # all rows returned
+        assert len(df) == 2
 
     def test_all_rows_before_cutoff_returned(self, tmp_path):
         train_p = _make_train_parquet(tmp_path)
         with patch.object(reader, "_parquet_path", return_value=train_p):
-            # cutoff far in future — all 5 rows returned
             df = reader.load("train", cutoff=pd.Timestamp("2099-01-01"), dev=False)
         assert len(df) == 5
 
     def test_cutoff_at_exact_date_excludes_that_date(self, tmp_path):
         train_p = _make_train_parquet(tmp_path)
         with patch.object(reader, "_parquet_path", return_value=train_p):
-            # 2017-07-10 exists; cutoff=2017-07-10 should exclude it
             df = reader.load("train", cutoff=pd.Timestamp("2017-07-10"), dev=False)
         assert all(df["date"] < pd.Timestamp("2017-07-10"))
-        assert len(df) == 1  # only 2017-07-01
+        assert len(df) == 1
 
 
-class TestLeakageException:
-    """Tests for the test-table onpromotion exception."""
+# ── allow_future: test (onpromotion exception) ────────────────────────────────
 
-    def test_allow_future_onpromotion_on_test_returns_all_rows(self, tmp_path):
+class TestAllowFutureOnpromotion:
+    def test_allow_future_on_test_returns_all_rows(self, tmp_path):
         test_p = _make_test_parquet(tmp_path)
         with patch.object(reader, "_parquet_path", return_value=test_p):
             df = reader.load(
                 "test",
-                cutoff=pd.Timestamp("2017-08-16"),  # would normally exclude these rows
+                cutoff=pd.Timestamp("2017-08-16"),
                 dev=False,
-                allow_future_onpromotion=True,
+                allow_future=True,
             )
-        # All 3 rows returned despite cutoff, because of the documented exception
         assert len(df) == 3
-
-    def test_allow_future_onpromotion_on_non_test_raises(self, tmp_path):
-        train_p = _make_train_parquet(tmp_path)
-        with patch.object(reader, "_parquet_path", return_value=train_p):
-            with pytest.raises(ValueError, match="only valid for table='test'"):
-                reader.load(
-                    "train",
-                    cutoff=pd.Timestamp("2017-07-20"),
-                    dev=False,
-                    allow_future_onpromotion=True,
-                )
 
     def test_without_flag_test_is_cutoff_filtered(self, tmp_path):
         test_p = _make_test_parquet(tmp_path)
@@ -134,25 +132,81 @@ class TestLeakageException:
                 "test",
                 cutoff=pd.Timestamp("2017-08-17"),
                 dev=False,
-                allow_future_onpromotion=False,
+                allow_future=False,
             )
-        # Only row with date < 2017-08-17 should survive
         assert len(df) == 1
         assert df.iloc[0]["date"] == pd.Timestamp("2017-08-16")
 
 
+# ── allow_future: holidays (calendar exception) ───────────────────────────────
+
+class TestAllowFutureHolidays:
+    def test_allow_future_on_holidays_returns_all_rows(self, tmp_path):
+        hol_p = _make_holidays_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=hol_p):
+            # cutoff would filter out the Aug and Sep holidays; allow_future bypasses it
+            df = reader.load(
+                "holidays",
+                cutoff=pd.Timestamp("2017-07-05"),
+                dev=False,
+                allow_future=True,
+            )
+        assert len(df) == 3  # all rows including future holidays
+
+    def test_without_flag_holidays_are_cutoff_filtered(self, tmp_path):
+        hol_p = _make_holidays_parquet(tmp_path)
+        with patch.object(reader, "_parquet_path", return_value=hol_p):
+            df = reader.load(
+                "holidays",
+                cutoff=pd.Timestamp("2017-08-01"),
+                dev=False,
+                allow_future=False,
+            )
+        # Only 2017-07-01 survives (< 2017-08-01)
+        assert len(df) == 1
+        assert df.iloc[0]["date"] == pd.Timestamp("2017-07-01")
+
+    def test_allow_future_on_oil_raises(self, tmp_path):
+        # Oil prices are unknowable in advance — must be rejected
+        with patch.object(reader, "_parquet_path",
+                          side_effect=FileNotFoundError("not found")):
+            with pytest.raises(ValueError, match="only valid for tables"):
+                reader.load(
+                    "oil",
+                    cutoff=pd.Timestamp("2017-07-05"),
+                    dev=False,
+                    allow_future=True,
+                )
+
+    def test_allow_future_on_transactions_raises(self, tmp_path):
+        # Transaction counts are unknowable in advance
+        with patch.object(reader, "_parquet_path",
+                          side_effect=FileNotFoundError("not found")):
+            with pytest.raises(ValueError, match="only valid for tables"):
+                reader.load(
+                    "transactions",
+                    cutoff=pd.Timestamp("2017-07-05"),
+                    dev=False,
+                    allow_future=True,
+                )
+
+    def test_allow_future_on_train_raises(self, tmp_path):
+        with patch.object(reader, "_parquet_path",
+                          side_effect=FileNotFoundError("not found")):
+            with pytest.raises(ValueError, match="only valid for tables"):
+                reader.load(
+                    "train",
+                    cutoff=pd.Timestamp("2017-07-05"),
+                    dev=False,
+                    allow_future=True,
+                )
+
+
+# ── FileNotFoundError ─────────────────────────────────────────────────────────
+
 class TestFileNotFound:
     def test_missing_parquet_raises(self, tmp_path):
-        # Point DATA_ROOT at an empty temp dir so no parquet exists
-        import os
-        original = os.environ.get("FAVORITA_DATA_ROOT")
-        os.environ["FAVORITA_DATA_ROOT"] = str(tmp_path)
-        # Force reader to re-resolve the path
         with patch.object(reader, "_parquet_path",
                           side_effect=FileNotFoundError("not found")):
             with pytest.raises(FileNotFoundError):
                 reader.load("train", cutoff=pd.Timestamp("2020-01-01"), dev=False)
-        if original is None:
-            os.environ.pop("FAVORITA_DATA_ROOT", None)
-        else:
-            os.environ["FAVORITA_DATA_ROOT"] = original

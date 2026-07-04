@@ -3,10 +3,20 @@ dataguard.reader — cutoff-enforcing parquet access layer.
 
 All public functions enforce: returned rows have date < cutoff.
 
-LEAKAGE EXCEPTION (see __init__.py for rationale):
-  load("test", cutoff, allow_future_onpromotion=True) skips the date
-  filter so callers can access competition-provided promo flags for the
-  forecast window.  No other table accepts this flag.
+DOCUMENTED LEAKAGE EXCEPTIONS (see __init__.py for full rationale).
+Two tables may be loaded without date filtering via allow_future=True:
+
+  1. "test"     — competition-provided onpromotion flags for the 16-day
+                  prediction window.  Retailers know their own promo
+                  schedules in advance; the competition legitimately
+                  supplies this column in test.csv.
+
+  2. "holidays" — a published government/company calendar.  Real
+                  forecasters know next week's public holidays today.
+                  Loading holidays past the cutoff is NOT leakage.
+
+No other table accepts allow_future=True.  Oil prices and transaction
+counts are genuinely unknowable in advance and remain strictly filtered.
 """
 
 from __future__ import annotations
@@ -21,15 +31,18 @@ _DATA_ROOT = Path(os.environ.get("FAVORITA_DATA_ROOT", Path(__file__).parent.par
 # Tables that carry a "date" column and must be cutoff-filtered.
 _DATED_TABLES = {"train", "test", "oil", "transactions", "holidays"}
 
-# Tables without a date column — returned as-is (stores, items).
+# Tables without a date column — returned as-is.
 _STATIC_TABLES = {"stores", "items"}
+
+# Tables for which allow_future=True is permitted.
+_ALLOW_FUTURE_TABLES = {"test", "holidays"}
 
 
 def _parquet_path(table: str, dev: bool) -> Path:
     if dev:
         path = _DATA_ROOT / "dev" / f"{table}.parquet"
         if not path.exists():
-            # fall back to full table for static lookups
+            # fall back to full table for static lookups and non-dev-sliced tables
             path = _DATA_ROOT / f"{table}.parquet"
     else:
         path = _DATA_ROOT / f"{table}.parquet"
@@ -43,7 +56,7 @@ def load(
     cutoff: pd.Timestamp | str | None = None,
     *,
     dev: bool = True,
-    allow_future_onpromotion: bool = False,
+    allow_future: bool = False,
 ) -> pd.DataFrame:
     """
     Return a DataFrame for `table`.
@@ -54,20 +67,22 @@ def load(
         One of: train, test, oil, transactions, holidays, stores, items.
     cutoff : Timestamp or str
         Upper bound (exclusive).  Rows with date >= cutoff are dropped.
-        Required for dated tables unless allow_future_onpromotion is True.
+        Required for dated tables unless allow_future=True.
     dev : bool
         When True, reads from data/dev/ (2-store slice).  Set False only
         for the final Kaggle notebook run.
-    allow_future_onpromotion : bool
-        LEAKAGE EXCEPTION — legal ONLY for the "test" table.
-        Returns test rows without date filtering so downstream code can
-        join the competition-supplied promo schedule for the forecast window.
-        Raises ValueError if used with any table other than "test".
+    allow_future : bool
+        LEAKAGE EXCEPTION — legal ONLY for "test" and "holidays".
+        Skips the date filter so callers can access:
+          - test:     competition-supplied onpromotion for the forecast window
+          - holidays: known-in-advance public/regional calendar
+        Raises ValueError for any other table.
     """
-    if allow_future_onpromotion and table != "test":
+    if allow_future and table not in _ALLOW_FUTURE_TABLES:
         raise ValueError(
-            "allow_future_onpromotion is only valid for table='test'. "
-            f"Called with table='{table}'."
+            f"allow_future is only valid for tables {sorted(_ALLOW_FUTURE_TABLES)}. "
+            f"Called with table='{table}'. "
+            "Oil and transactions are genuinely unknowable in advance."
         )
 
     path = _parquet_path(table, dev=dev)
@@ -76,9 +91,10 @@ def load(
     if table in _STATIC_TABLES:
         return df
 
-    if allow_future_onpromotion:
-        # LEAKAGE EXCEPTION: return competition-provided onpromotion for
-        # the full test window without date restriction.
+    if allow_future:
+        # LEAKAGE EXCEPTION: return without date restriction.
+        # "test"     -> competition onpromotion schedule for forecast window.
+        # "holidays" -> known-in-advance calendar.
         return df
 
     if cutoff is None:
