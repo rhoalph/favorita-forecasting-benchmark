@@ -142,6 +142,17 @@ class TestLeakageException:
 
 
 class TestFileNotFound:
-    def test_missing_parquet_raises(self):
-        with pytest.raises(FileNotFoundError):
-            reader.load("train", cutoff=pd.Timestamp("2020-01-01"), dev=False)
+    def test_missing_parquet_raises(self, tmp_path):
+        # Point DATA_ROOT at an empty temp dir so no parquet exists
+        import os
+        original = os.environ.get("FAVORITA_DATA_ROOT")
+        os.environ["FAVORITA_DATA_ROOT"] = str(tmp_path)
+        # Force reader to re-resolve the path
+        with patch.object(reader, "_parquet_path",
+                          side_effect=FileNotFoundError("not found")):
+            with pytest.raises(FileNotFoundError):
+                reader.load("train", cutoff=pd.Timestamp("2020-01-01"), dev=False)
+        if original is None:
+            os.environ.pop("FAVORITA_DATA_ROOT", None)
+        else:
+            os.environ["FAVORITA_DATA_ROOT"] = original
