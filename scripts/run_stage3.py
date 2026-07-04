@@ -31,9 +31,19 @@ from models.lgbm_stage3 import (
     STAGE_DESCRIPTION,
 )
 
-RESULTS_CSV  = ROOT / "results.csv"
+RESULTS_CSV   = ROOT / "results.csv"
 LEAKAGE_ALARM = 0.49
-PREV_BEST    = 0.549590   # Stage 3-F1 mean score
+
+
+def _prev_best() -> float:
+    """Read the last numeric score from results.csv as the comparison baseline."""
+    try:
+        rows = RESULTS_CSV.read_text().splitlines()
+        if len(rows) > 1:
+            return float(rows[-1].split(",")[-1].strip('"'))
+    except Exception:
+        pass
+    return 0.591045  # fallback: Stage 2 score
 
 
 def git_hash() -> str:
@@ -124,26 +134,26 @@ def run():
     # ── summary ───────────────────────────────────────────────────────────────
     scores     = [r["score"] for r in origin_results]
     mean_score = float(np.mean(scores))
-    delta_s2   = mean_score - PREV_BEST
+    prev_best  = _prev_best()   # last entry in results.csv at run start
+    delta      = mean_score - prev_best
 
     print()
     print("=" * 68)
     print("  RESULTS")
     print("=" * 68)
-    print(f"  {'Origin':<14}  {'NWRMSLE':>10}  {'Δ vs Stage 2':>14}")
-    print(f"  {'-'*14}  {'-'*10}  {'-'*14}")
+    print(f"  {'Origin':<14}  {'NWRMSLE':>10}  {'Δ vs prev':>12}")
+    print(f"  {'-'*14}  {'-'*10}  {'-'*12}")
     for r in origin_results:
-        delta = r["score"] - PREV_BEST
-        print(f"  {str(r['origin'].date()):<14}  {r['score']:>10.5f}  {delta:>+.5f}")
-    print(f"  {'Mean':<14}  {mean_score:>10.5f}  {delta_s2:>+.5f}")
+        print(f"  {str(r['origin'].date()):<14}  {r['score']:>10.5f}  {r['score'] - prev_best:>+.5f}")
+    print(f"  {'Mean':<14}  {mean_score:>10.5f}  {delta:>+.5f}")
     print()
     print(f"  Total wall-clock: {t_wall_total:.1f}s")
     print()
 
     # ── large-jump guard (SPEC) ───────────────────────────────────────────────
-    if delta_s2 < -0.03:
+    if delta < -0.03:
         print("!" * 68)
-        print(f"  LARGE JUMP ALERT: improved by {-delta_s2:.5f} in one step (> 0.03).")
+        print(f"  LARGE JUMP ALERT: improved by {-delta:.5f} in one step (> 0.03).")
         print("  Review for possible leakage before building further.")
         print("!" * 68)
         print()

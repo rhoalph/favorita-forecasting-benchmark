@@ -1,19 +1,18 @@
 """
-Stage 3 — Family 2: Rolling statistics (mean/median/std/min/max over 7,14,30,60,140d).
+Stage 3 — Family 3: Trend features (short-vs-long diffs/ratios + recent slope).
 
-Adds 31 features to the 11 from Family 1:
-  - Rolling mean, median, std, min, max over [7, 14, 30, 60, 140] days = 25 features
-  - Promo-day mean and no-promo-day mean over [7, 14, 30] days = 6 features
-    ("promo lift" proxy: promo_mean − nopromo_mean is learnable by the tree)
+Adds 12 features to the 42 from Families 1-2 (54 total):
+  Diffs (absolute trend):  rm7−rm14, rm7−rm30, rm7−rm60, rm14−rm60, rm30−rm140
+  Ratios (relative trend): rm7/rm14, rm7/rm30, rm7/rm60, rm14/rm60, rm30/rm140
+    Ratios clipped to [0, 5] to prevent outliers from dominating splits.
+  Slopes (directional):    OLS slope of last 7 days, last 14 days.
 
-All rolling features are computed AT the forecast origin (exclusive of origin date),
-matching the observation window available at prediction time.  At training, the origin
-for model h at target date t is t − (h − 1); at inference it is the cutoff.
+Trend features capture whether recent demand is running above or below
+historical norms — a useful signal for detecting recent ramp-ups and
+declines that the rolling averages alone cannot express.
 
-History window extended from 127 to 267 days so that 140-day rolling stats are fully
-populated (≥ 140 observations) at every training target position.
-
-Leakage protection inherited from Family 1: absent pairs use 0.0, not PROMO_NA_CODE.
+All trend features are derived from the same pre-origin window as the
+rolling stats, with no future information.
 """
 
 from __future__ import annotations
@@ -26,10 +25,10 @@ import lightgbm as lgb
 
 from dataguard import load, load_items
 
-# ── Family 2: Rolling statistics ─────────────────────────────────────────────
-FAMILY: str = "F2-rolling"
+# ── Family 3: Trend features ──────────────────────────────────────────────────
+FAMILY: str = "F3-trend"
 STAGE_DESCRIPTION: str = (
-    "Stage 3-F2 rolling(mean/med/std/min/max@7,14,30,60,140d + promo-cond@7,14,30d)"
+    "Stage 3-F3 trend(diffs/ratios rm7-14-30-60-140 + slope7 + slope14)"
 )
 
 LAGS: list[int] = [1, 7, 14, 21, 28, 35, 42, 49, 56]
@@ -70,10 +69,19 @@ _ROLL_FEAT_NAMES: list[str] = (
   + [f"nopromo_mean{w}" for w in _COND_WINDOWS]
 )
 
+# Trend diffs, ratios, and slopes — all derived at the same pre-origin window.
+_TREND_PAIRS: list[tuple[int, int]] = [(7, 14), (7, 30), (7, 60), (14, 60), (30, 140)]
+_TREND_FEAT_NAMES: list[str] = (
+    [f"d{a}_{b}" for a, b in _TREND_PAIRS]
+  + [f"r{a}_{b}" for a, b in _TREND_PAIRS]
+  + ["slope7", "slope14"]
+)
+
 FEATURE_NAMES: list[str] = (
     [f"lag{k}" for k in LAGS]
     + ["dow", "onpromotion"]
     + _ROLL_FEAT_NAMES
+    + _TREND_FEAT_NAMES
 )
 
 
@@ -87,6 +95,7 @@ def _rolling_train_mats(
     is the statistic of sales[p, j-w : j] (window ending strictly BEFORE j).
     This matches the information available at forecast origin j.
     """
+    n_pairs, n_dates = sales.shape
     # Transpose: pandas rolling operates along rows (axis=0).
     s = pd.DataFrame(sales.T)  # (n_dates, n_pairs)
 
@@ -116,6 +125,24 @@ def _rolling_train_mats(
         n_sum = ns.rolling(w, min_periods=1).sum().shift(1).fillna(0.0).values.T.astype("float32")
         n_cnt = nm.rolling(w, min_periods=1).sum().shift(1).fillna(0.0).values.T.astype("float32")
         out[f"nopromo_mean{w}"] = np.where(n_cnt > 0, n_sum / (n_cnt + 1e-9), 0.0).astype("float32")
+
+    # ── Trend: diffs, ratios, slopes ─────────────────────────────────────────
+    _eps = 1e-9
+
+    for a, b in _TREND_PAIRS:
+        rm_a = out[f"rm{a}"]
+        rm_b = out[f"rm{b}"]
+        out[f"d{a}_{b}"] = (rm_a - rm_b).astype("float32")
+        out[f"r{a}_{b}"] = np.clip(rm_a / (rm_b + _eps), 0.0, 5.0).astype("float32")
+
+    for sw in [7, 14]:
+        x_s = np.arange(sw, dtype="float32") - (sw - 1) / 2.0   # centred
+        x2  = float((x_s ** 2).sum())
+        slope_m = np.zeros((n_pairs, n_dates), dtype="float32")
+        for j in range(sw, n_dates):
+            win = sales[:, j - sw : j]   # (n_pairs, sw) — strictly before j
+            slope_m[:, j] = (win * x_s).sum(axis=1) / x2
+        out[f"slope{sw}"] = slope_m
 
     return out
 
@@ -150,6 +177,20 @@ def _rolling_inf_vecs(
         n_cnt = nm.sum(axis=1)
         out[f"promo_mean{w}"]   = np.where(p_cnt > 0, (sl * pm).sum(axis=1) / (p_cnt + 1e-9), 0.0).astype("float32")
         out[f"nopromo_mean{w}"] = np.where(n_cnt > 0, (sl * nm).sum(axis=1) / (n_cnt + 1e-9), 0.0).astype("float32")
+
+    # ── Trend: diffs, ratios, slopes ─────────────────────────────────────────
+    _eps = 1e-9
+    for a, b in _TREND_PAIRS:
+        rm_a = out[f"rm{a}"]
+        rm_b = out[f"rm{b}"]
+        out[f"d{a}_{b}"] = (rm_a - rm_b).astype("float32")
+        out[f"r{a}_{b}"] = np.clip(rm_a / (rm_b + _eps), 0.0, 5.0).astype("float32")
+
+    for sw in [7, 14]:
+        x_s = np.arange(sw, dtype="float32") - (sw - 1) / 2.0
+        x2  = float((x_s ** 2).sum())
+        sl  = sales[:, max(0, n_dates - sw) : n_dates]   # (n_pairs, sw)
+        out[f"slope{sw}"] = ((sl * x_s).sum(axis=1) / x2).astype("float32")
 
     return out
 
@@ -271,11 +312,12 @@ def lgbm_stage3(
         onpromo = promo_mat[:, t_idx].flatten()
         w       = np.repeat(pair_weights, n_valid)
 
-        # Rolling features at the training origin = t_idx − (h − 1)
+        # Rolling + trend features at the training origin = t_idx − (h − 1)
         origs = t_idx - (h - 1)   # (n_valid,) origin column indices
-        roll_feats = [roll_train[name][:, origs].flatten() for name in _ROLL_FEAT_NAMES]
+        roll_feats  = [roll_train[name][:, origs].flatten() for name in _ROLL_FEAT_NAMES]
+        trend_feats = [roll_train[name][:, origs].flatten() for name in _TREND_FEAT_NAMES]
 
-        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats)
+        X = np.column_stack(lag_feats + [dow, onpromo] + roll_feats + trend_feats)
 
         clf = lgb.LGBMRegressor(**LGB_PARAMS)
         with warnings.catch_warnings():
@@ -322,12 +364,13 @@ def lgbm_stage3(
             [_promo_at(s, i, d) for s, i in pairs_list],
             dtype="float32",
         )
-        roll_inf_feats = [roll_inf[name] for name in _ROLL_FEAT_NAMES]
+        roll_inf_feats  = [roll_inf[name] for name in _ROLL_FEAT_NAMES]
+        trend_inf_feats = [roll_inf[name] for name in _TREND_FEAT_NAMES]
         X_inf = np.column_stack([
             lag_base,
             np.full(n_pairs, dow_val, dtype="float32"),
             onpromo_inf,
-        ] + roll_inf_feats)
+        ] + roll_inf_feats + trend_inf_feats)
 
         if clf is None:
             preds = np.zeros(n_pairs, dtype="float32")
