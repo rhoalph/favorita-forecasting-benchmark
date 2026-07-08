@@ -1,0 +1,323 @@
+All patch assertions passed.
+Notebook written: /tmp/favorita_calibration.ipynb
+Size: 77.3 KB
+[w3] host=dove-HP-EliteBook-830-G7
+[w3] origins: ['2017-06-14', '2017-07-05', '2017-07-26']
+[w3] patching notebook...
+[w3] Module C patches applied and verified (79 features: −is_regional_holiday, −cluster_agg_rm30)
+
+================================================================
+  MEMBER A  [seed=42]
+================================================================
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-06-14  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=1.0s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.08GB  t=14.1s
+[phase 3] F5 calendar  RAM=0.78GB  t=14.2s
+[phase 4] F6 hierarchy  RAM=0.79GB  t=14.3s
+[phase 5] F8 oil+txn  RAM=0.83GB  t=14.4s
+[phase 6] F9 promo_lift  RAM=1.20GB  t=14.8s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.20GB  t=14.9s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.04GB  t=15.1s
+[h= 2] RAM=1.05GB  t=18.9s
+[h= 3] RAM=1.05GB  t=22.7s
+[h= 4] RAM=1.05GB  t=26.5s
+[h= 5] RAM=1.05GB  t=30.2s
+[h= 6] RAM=1.05GB  t=34.1s
+[h= 7] RAM=1.05GB  t=37.8s
+[h= 8] RAM=1.05GB  t=41.6s
+[h= 9] RAM=1.05GB  t=45.5s
+[h=10] RAM=1.05GB  t=49.2s
+[h=11] RAM=1.05GB  t=53.0s
+[h=12] RAM=1.05GB  t=56.8s
+[h=13] RAM=1.06GB  t=60.6s
+[h=14] RAM=1.06GB  t=64.4s
+[h=15] RAM=1.06GB  t=68.1s
+[h=16] RAM=1.06GB  t=72.1s
+[done] all 16 models inferred  t=77.0s
+
+  [A] origin=2017-06-14  77s  cached
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-07-05  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=0.9s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.12GB  t=14.5s
+[phase 3] F5 calendar  RAM=1.14GB  t=14.5s
+[phase 4] F6 hierarchy  RAM=1.15GB  t=14.7s
+[phase 5] F8 oil+txn  RAM=1.18GB  t=14.7s
+[phase 6] F9 promo_lift  RAM=1.39GB  t=15.2s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.39GB  t=15.2s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.39GB  t=15.4s
+[h= 2] RAM=1.39GB  t=19.4s
+[h= 3] RAM=1.39GB  t=23.3s
+[h= 4] RAM=1.40GB  t=27.5s
+[h= 5] RAM=1.40GB  t=31.5s
+[h= 6] RAM=1.40GB  t=35.6s
+[h= 7] RAM=1.40GB  t=39.6s
+[h= 8] RAM=1.40GB  t=43.7s
+[h= 9] RAM=1.40GB  t=47.9s
+[h=10] RAM=1.40GB  t=52.0s
+[h=11] RAM=1.40GB  t=56.0s
+[h=12] RAM=1.40GB  t=60.0s
+[h=13] RAM=1.40GB  t=64.0s
+[h=14] RAM=1.40GB  t=68.0s
+[h=15] RAM=1.40GB  t=72.1s
+[h=16] RAM=1.40GB  t=76.2s
+[done] all 16 models inferred  t=81.2s
+
+  [A] origin=2017-07-05  81s  cached
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-07-26  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=0.9s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.16GB  t=14.4s
+[phase 3] F5 calendar  RAM=1.18GB  t=14.4s
+[phase 4] F6 hierarchy  RAM=1.19GB  t=14.6s
+[phase 5] F8 oil+txn  RAM=1.22GB  t=14.6s
+[phase 6] F9 promo_lift  RAM=1.47GB  t=15.1s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.47GB  t=15.1s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.44GB  t=15.3s
+[h= 2] RAM=1.44GB  t=19.4s
+[h= 3] RAM=1.44GB  t=23.5s
+[h= 4] RAM=1.44GB  t=27.6s
+[h= 5] RAM=1.44GB  t=31.7s
+[h= 6] RAM=1.44GB  t=35.7s
+[h= 7] RAM=1.44GB  t=39.8s
+[h= 8] RAM=1.44GB  t=43.8s
+[h= 9] RAM=1.44GB  t=47.9s
+[h=10] RAM=1.44GB  t=52.0s
+[h=11] RAM=1.44GB  t=55.9s
+[h=12] RAM=1.44GB  t=60.0s
+[h=13] RAM=1.44GB  t=64.0s
+[h=14] RAM=1.44GB  t=68.0s
+[h=15] RAM=1.44GB  t=72.0s
+[h=16] RAM=1.44GB  t=76.2s
+[done] all 16 models inferred  t=81.1s
+
+  [A] origin=2017-07-26  81s  cached
+    A  origin=2017-06-14  NWRMSLE=0.553185
+    A  origin=2017-07-05  NWRMSLE=0.547960
+    A  origin=2017-07-26  NWRMSLE=0.551405
+
+================================================================
+  MEMBER B  [seed=7]
+================================================================
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-06-14  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=0.9s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.19GB  t=14.4s
+[phase 3] F5 calendar  RAM=1.20GB  t=14.5s
+[phase 4] F6 hierarchy  RAM=1.21GB  t=14.6s
+[phase 5] F8 oil+txn  RAM=1.25GB  t=14.7s
+[phase 6] F9 promo_lift  RAM=1.45GB  t=15.2s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.47GB  t=15.2s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.45GB  t=15.4s
+[h= 2] RAM=1.45GB  t=19.5s
+[h= 3] RAM=1.46GB  t=23.7s
+[h= 4] RAM=1.46GB  t=27.9s
+[h= 5] RAM=1.46GB  t=32.0s
+[h= 6] RAM=1.46GB  t=36.2s
+[h= 7] RAM=1.46GB  t=40.3s
+[h= 8] RAM=1.46GB  t=44.5s
+[h= 9] RAM=1.46GB  t=48.7s
+[h=10] RAM=1.46GB  t=53.0s
+[h=11] RAM=1.46GB  t=57.1s
+[h=12] RAM=1.46GB  t=61.2s
+[h=13] RAM=1.46GB  t=65.3s
+[h=14] RAM=1.46GB  t=69.4s
+[h=15] RAM=1.46GB  t=73.5s
+[h=16] RAM=1.46GB  t=77.8s
+[done] all 16 models inferred  t=83.0s
+
+  [B] origin=2017-06-14  83s  cached
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-07-05  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=1.0s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.20GB  t=14.9s
+[phase 3] F5 calendar  RAM=1.22GB  t=14.9s
+[phase 4] F6 hierarchy  RAM=1.23GB  t=15.1s
+[phase 5] F8 oil+txn  RAM=1.26GB  t=15.1s
+[phase 6] F9 promo_lift  RAM=1.46GB  t=15.6s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.47GB  t=15.6s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.47GB  t=15.8s
+[h= 2] RAM=1.47GB  t=19.8s
+[h= 3] RAM=1.47GB  t=23.9s
+[h= 4] RAM=1.47GB  t=28.1s
+[h= 5] RAM=1.47GB  t=32.2s
+[h= 6] RAM=1.47GB  t=36.2s
+[h= 7] RAM=1.47GB  t=40.3s
+[h= 8] RAM=1.47GB  t=44.4s
+[h= 9] RAM=1.48GB  t=48.6s
+[h=10] RAM=1.48GB  t=52.7s
+[h=11] RAM=1.48GB  t=56.7s
+[h=12] RAM=1.48GB  t=60.7s
+[h=13] RAM=1.48GB  t=64.7s
+[h=14] RAM=1.48GB  t=68.7s
+[h=15] RAM=1.48GB  t=72.8s
+[h=16] RAM=1.48GB  t=77.0s
+[done] all 16 models inferred  t=82.0s
+
+  [B] origin=2017-07-05  82s  cached
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-07-26  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=1.0s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.25GB  t=14.9s
+[phase 3] F5 calendar  RAM=1.26GB  t=14.9s
+[phase 4] F6 hierarchy  RAM=1.28GB  t=15.1s
+[phase 5] F8 oil+txn  RAM=1.31GB  t=15.2s
+[phase 6] F9 promo_lift  RAM=1.52GB  t=15.7s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.55GB  t=15.7s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.52GB  t=15.9s
+[h= 2] RAM=1.52GB  t=19.8s
+[h= 3] RAM=1.52GB  t=23.9s
+[h= 4] RAM=1.52GB  t=27.9s
+[h= 5] RAM=1.52GB  t=32.0s
+[h= 6] RAM=1.52GB  t=36.0s
+[h= 7] RAM=1.52GB  t=40.1s
+[h= 8] RAM=1.52GB  t=44.2s
+[h= 9] RAM=1.52GB  t=48.4s
+[h=10] RAM=1.52GB  t=52.5s
+[h=11] RAM=1.52GB  t=56.4s
+[h=12] RAM=1.52GB  t=60.5s
+[h=13] RAM=1.52GB  t=64.5s
+[h=14] RAM=1.53GB  t=68.5s
+[h=15] RAM=1.53GB  t=72.5s
+[h=16] RAM=1.53GB  t=76.6s
+[done] all 16 models inferred  t=81.6s
+
+  [B] origin=2017-07-26  82s  cached
+    B  origin=2017-06-14  NWRMSLE=0.553433
+    B  origin=2017-07-05  NWRMSLE=0.548032
+    B  origin=2017-07-26  NWRMSLE=0.551732
+
+================================================================
+  MEMBER C  [seed=42 −is_regional_holiday −cluster_agg_rm30]
+================================================================
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-06-14  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=0.9s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.25GB  t=15.0s
+[phase 3] F5 calendar  RAM=1.26GB  t=15.0s
+[phase 4] F6 hierarchy  RAM=1.28GB  t=15.2s
+[phase 5] F8 oil+txn  RAM=1.30GB  t=15.2s
+[phase 6] F9 promo_lift  RAM=1.49GB  t=15.7s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.53GB  t=15.7s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 79)
+[h= 1] RAM=1.51GB  t=15.9s
+[h= 2] RAM=1.51GB  t=19.8s
+[h= 3] RAM=1.51GB  t=24.0s
+[h= 4] RAM=1.51GB  t=28.1s
+[h= 5] RAM=1.51GB  t=32.2s
+[h= 6] RAM=1.51GB  t=36.4s
+[h= 7] RAM=1.51GB  t=40.5s
+[h= 8] RAM=1.51GB  t=44.7s
+[h= 9] RAM=1.51GB  t=48.9s
+[h=10] RAM=1.52GB  t=53.1s
+[h=11] RAM=1.52GB  t=57.3s
+[h=12] RAM=1.52GB  t=61.4s
+[h=13] RAM=1.52GB  t=65.5s
+[h=14] RAM=1.52GB  t=69.6s
+[h=15] RAM=1.52GB  t=73.8s
+[h=16] RAM=1.52GB  t=78.0s
+[done] all 16 models inferred  t=83.2s
+
+  [C] origin=2017-06-14  83s  cached
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-07-05  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=0.9s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.27GB  t=14.8s
+[phase 3] F5 calendar  RAM=1.29GB  t=14.8s
+[phase 4] F6 hierarchy  RAM=1.30GB  t=15.0s
+[phase 5] F8 oil+txn  RAM=1.33GB  t=15.1s
+[phase 6] F9 promo_lift  RAM=1.54GB  t=15.6s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.54GB  t=15.6s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 79)
+[h= 1] RAM=1.54GB  t=15.8s
+[h= 2] RAM=1.54GB  t=19.7s
+[h= 3] RAM=1.54GB  t=23.8s
+[h= 4] RAM=1.54GB  t=27.8s
+[h= 5] RAM=1.54GB  t=31.8s
+[h= 6] RAM=1.54GB  t=35.8s
+[h= 7] RAM=1.54GB  t=39.8s
+[h= 8] RAM=1.54GB  t=43.9s
+[h= 9] RAM=1.54GB  t=48.1s
+[h=10] RAM=1.54GB  t=52.1s
+[h=11] RAM=1.54GB  t=56.1s
+[h=12] RAM=1.54GB  t=60.1s
+[h=13] RAM=1.54GB  t=64.1s
+[h=14] RAM=1.54GB  t=68.1s
+[h=15] RAM=1.55GB  t=72.1s
+[h=16] RAM=1.55GB  t=76.3s
+[done] all 16 models inferred  t=81.3s
+
+  [C] origin=2017-07-05  81s  cached
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-07-26  t=0.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=0.9s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.28GB  t=15.1s
+[phase 3] F5 calendar  RAM=1.30GB  t=15.1s
+[phase 4] F6 hierarchy  RAM=1.31GB  t=15.3s
+[phase 5] F8 oil+txn  RAM=1.34GB  t=15.3s
+[phase 6] F9 promo_lift  RAM=1.58GB  t=15.8s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.58GB  t=15.8s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 79)
+[h= 1] RAM=1.55GB  t=16.0s
+[h= 2] RAM=1.55GB  t=19.9s
+[h= 3] RAM=1.55GB  t=23.9s
+[h= 4] RAM=1.55GB  t=27.9s
+[h= 5] RAM=1.55GB  t=31.9s
+[h= 6] RAM=1.55GB  t=36.0s
+[h= 7] RAM=1.55GB  t=40.0s
+[h= 8] RAM=1.55GB  t=44.0s
+[h= 9] RAM=1.55GB  t=48.2s
+[h=10] RAM=1.55GB  t=52.2s
+[h=11] RAM=1.55GB  t=56.2s
+[h=12] RAM=1.55GB  t=60.1s
+[h=13] RAM=1.55GB  t=64.1s
+[h=14] RAM=1.55GB  t=68.1s
+[h=15] RAM=1.56GB  t=72.1s
+[h=16] RAM=1.56GB  t=76.2s
+[done] all 16 models inferred  t=81.1s
+
+  [C] origin=2017-07-26  81s  cached
+    C  origin=2017-06-14  NWRMSLE=0.552418
+    C  origin=2017-07-05  NWRMSLE=0.548015
+    C  origin=2017-07-26  NWRMSLE=0.551675
+
+================================================================
+  BLEND  (A+B+C simple average — using cached predictions)
+================================================================
+    blend  origin=2017-06-14  NWRMSLE=0.552401
+    blend  origin=2017-07-05  NWRMSLE=0.547598
+    blend  origin=2017-07-26  NWRMSLE=0.551143
+
+========================================================================
+  W3 RESULTS SUMMARY
+========================================================================
+member    2017-06-14    2017-07-05    2017-07-26    mean      
+--------------------------------------------------------------
+A         0.553185      0.547960      0.551405    0.550850
+B         0.553433      0.548032      0.551732    0.551066
+C         0.552418      0.548015      0.551675    0.550703
+blend     0.552401      0.547598      0.551143    0.550381
+
+  Best single member: C  mean=0.550703
+  Blend mean:         0.550381  Δ vs best single: -0.000322
+
+  BLEND vs best-single (C):
+    2017-06-14: blend=0.552401  C=0.552418  Δ=-0.000017  [↓win]
+    2017-07-05: blend=0.547598  C=0.548015  Δ=-0.000417  [↓win]
+    2017-07-26: blend=0.551143  C=0.551675  Δ=-0.000532  [↓win]
+
+  Blend wins on 3/3 origins, mean=↑
+
+  MEMBER C PRUNE EVIDENCE (Stage 6 probe):
+    2017-06-14: C=0.552418  A=0.553185  Δ=-0.000767
+    2017-07-05: C=0.548015  A=0.547960  Δ=+0.000055
+    2017-07-26: C=0.551675  A=0.551405  Δ=+0.000270
+    mean: C=0.550703  A=0.550850  Δ=-0.000147
+    Interpretation: Δ>0 → both features contribute; Δ<0 → net dead weight
+
+  PROPOSED VERDICT (blend adoption):
+  PROPOSED: ADOPT blend  (3/3 origins, mean Δ=-0.000322)
+  |Δ| = 0.000322 < 0.001 → NEUTRAL ZONE — human decides
+  *** Verdict is PROPOSED — please confirm or override. ***
+========================================================================
+
+[w3] saved: /home/dove/favorita/w3_results.csv
+[w3] total elapsed: 736s

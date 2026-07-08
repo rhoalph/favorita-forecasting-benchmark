@@ -1,0 +1,724 @@
+<title>Stage 7 — One-Pager & Release Checklist</title>
+<style>
+  :root {
+    --bg:           #f8f7f5;
+    --surface:      #ffffff;
+    --border:       #dedad4;
+    --text:         #1c1b18;
+    --muted:        #6b6860;
+    --accent:       #2e6b4a;
+    --accent-faint: #eaf3ee;
+    --pending-bg:   #fff8e6;
+    --pending-text: #7a5500;
+    --pending-border:#c9a830;
+    --mono:         ui-monospace, 'Cascadia Code', Menlo, Monaco, Consolas, 'Courier New', monospace;
+    --sans:         system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+    --stripe:       #f2f0ed;
+    --rule-heavy:   #1c1b18;
+    --check-open:   #b8b4ae;
+    --check-done:   #2e6b4a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:           #151412;
+      --surface:      #1e1d1a;
+      --border:       #2e2c28;
+      --text:         #e6e3dc;
+      --muted:        #7a7770;
+      --accent:       #52a370;
+      --accent-faint: #192a20;
+      --pending-bg:   #1f1a08;
+      --pending-text: #c4950a;
+      --pending-border:#7a5f00;
+      --stripe:       #1a1917;
+      --rule-heavy:   #e6e3dc;
+      --check-open:   #4a4844;
+      --check-done:   #52a370;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg:           #f8f7f5;
+    --surface:      #ffffff;
+    --border:       #dedad4;
+    --text:         #1c1b18;
+    --muted:        #6b6860;
+    --accent:       #2e6b4a;
+    --accent-faint: #eaf3ee;
+    --pending-bg:   #fff8e6;
+    --pending-text: #7a5500;
+    --pending-border:#c9a830;
+    --mono:         ui-monospace, 'Cascadia Code', Menlo, Monaco, Consolas, 'Courier New', monospace;
+    --sans:         system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+    --stripe:       #f2f0ed;
+    --rule-heavy:   #1c1b18;
+    --check-open:   #b8b4ae;
+    --check-done:   #2e6b4a;
+  }
+  :root[data-theme="dark"] {
+    --bg:           #151412;
+    --surface:      #1e1d1a;
+    --border:       #2e2c28;
+    --text:         #e6e3dc;
+    --muted:        #7a7770;
+    --accent:       #52a370;
+    --accent-faint: #192a20;
+    --pending-bg:   #1f1a08;
+    --pending-text: #c4950a;
+    --pending-border:#7a5f00;
+    --stripe:       #1a1917;
+    --rule-heavy:   #e6e3dc;
+    --check-open:   #4a4844;
+    --check-done:   #52a370;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.65;
+    padding: 48px 24px 80px;
+  }
+
+  .page { max-width: 760px; margin: 0 auto; }
+
+  /* ── section separator ── */
+  .section-divide {
+    border: none;
+    border-top: 2px solid var(--rule-heavy);
+    margin: 56px 0 48px;
+  }
+
+  /* ── section header ── */
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .section-title {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text);
+    text-wrap: balance;
+    line-height: 1.25;
+    margin-bottom: 4px;
+  }
+  .section-meta {
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 32px;
+  }
+
+  /* ── score table ── */
+  .table-wrap { overflow-x: auto; margin-bottom: 32px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+  }
+  thead th {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-align: left;
+    padding: 8px 12px 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  thead th:last-child,
+  tbody td:last-child { text-align: left; }
+  tbody tr td {
+    padding: 10px 12px 10px 0;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  tbody tr:nth-child(even) td { background: var(--stripe); }
+  tbody tr:nth-child(even) td:first-child { padding-left: 8px; }
+  .rank { font-family: var(--mono); color: var(--muted); font-size: 13px; }
+  .score-val { font-family: var(--mono); font-weight: 600; }
+  .score-good { color: var(--accent); }
+  .row-ours td {
+    background: var(--pending-bg) !important;
+  }
+  .row-ours .score-val {
+    color: var(--pending-text);
+  }
+  .badge-pending {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: var(--pending-bg);
+    color: var(--pending-text);
+    border: 1px solid var(--pending-border);
+    padding: 2px 6px;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+  .note-inline { font-size: 12px; color: var(--muted); }
+  .lb-note {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: -20px;
+    margin-bottom: 32px;
+  }
+
+  /* ── method block ── */
+  .method-block {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 24px;
+    margin-bottom: 32px;
+  }
+  .method-block h3 {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  .method-steps { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .method-steps li {
+    display: grid;
+    grid-template-columns: 20px 1fr;
+    gap: 12px;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .step-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent);
+    font-weight: 700;
+    padding-top: 2px;
+  }
+
+  /* ── timing strip ── */
+  .timing-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    margin-bottom: 32px;
+  }
+  .timing-cell {
+    background: var(--surface);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .timing-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .timing-value {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .timing-sub {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .timing-value.pending { color: var(--pending-text); }
+
+  /* ── honesty section ── */
+  .honesty-block { margin-bottom: 16px; }
+  .honesty-block h3 {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .caveat-list { list-style: none; display: flex; flex-direction: column; gap: 0; }
+  .caveat-list li {
+    padding: 11px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+    line-height: 1.55;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  .caveat-list li:last-child { border-bottom: none; }
+  .caveat-head {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .caveat-body { font-size: 13px; color: var(--muted); }
+
+  /* ── dead feature table ── */
+  .dead-table-wrap { overflow-x: auto; margin: 20px 0 0; }
+
+  /* ── checklist section ── */
+  .cl-group { margin-bottom: 36px; }
+  .cl-group-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--accent-faint);
+  }
+  .cl-items { list-style: none; display: flex; flex-direction: column; gap: 0; }
+  .cl-item {
+    display: grid;
+    grid-template-columns: 20px 1fr;
+    gap: 12px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--border);
+    align-items: start;
+  }
+  .cl-item:last-child { border-bottom: none; }
+  .cl-box {
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--check-open);
+    margin-top: 3px;
+    flex-shrink: 0;
+  }
+  .cl-text { font-size: 14px; line-height: 1.55; }
+  .cl-text strong {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    display: block;
+    margin-bottom: 2px;
+  }
+  .cl-sub { font-size: 12.5px; color: var(--muted); display: block; line-height: 1.5; }
+  code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: var(--accent-faint);
+    color: var(--accent);
+    padding: 1px 4px;
+  }
+
+  @media (max-width: 560px) {
+    .timing-strip { grid-template-columns: 1fr 1fr; }
+    .section-title { font-size: 18px; }
+  }
+</style>
+
+<div class="page">
+
+  <!-- ══════════════════════════════════════════════════════════
+       SECTION 1 — ONE-PAGER
+  ══════════════════════════════════════════════════════════ -->
+
+  <div class="section-label">Stage 7 Finale · Draft</div>
+  <div class="section-title">Corporación Favorita — Grocery Sales Forecasting</div>
+  <div class="section-meta">Solo LightGBM retrospective benchmark · Kaggle 2017–2018 · Kernel v7</div>
+
+  <!-- Score table -->
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Rank</th>
+          <th>Team / Entry</th>
+          <th>Private LB NWRMSLE ↓</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="rank">1</td>
+          <td>Arthur Suilin</td>
+          <td class="score-val score-good">[verify lb]</td>
+          <td class="note-inline">Ensemble; public writeup available</td>
+        </tr>
+        <tr>
+          <td class="rank">2</td>
+          <td>MLJAR</td>
+          <td class="score-val">[verify lb]</td>
+          <td class="note-inline"></td>
+        </tr>
+        <tr>
+          <td class="rank">3</td>
+          <td>CPMP</td>
+          <td class="score-val">[verify lb]</td>
+          <td class="note-inline"></td>
+        </tr>
+        <tr>
+          <td class="rank">4</td>
+          <td>Heads or Tails</td>
+          <td class="score-val">[verify lb]</td>
+          <td class="note-inline"></td>
+        </tr>
+        <tr>
+          <td class="rank">5</td>
+          <td>[5th place team]</td>
+          <td class="score-val">[verify lb]</td>
+          <td class="note-inline"></td>
+        </tr>
+        <tr class="row-ours">
+          <td class="rank">—</td>
+          <td><strong>This work</strong></td>
+          <td class="score-val" style="color:var(--accent)">0.52840</td>
+          <td class="note-inline">Solo LightGBM · 72 feat · 3-seed blend · TRAIN_DAYS=56 · private LB</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <!-- Score ladder -->
+  <div style="margin:-8px 0 24px; padding:12px 16px; background:var(--accent-faint); border-left:3px solid var(--accent);">
+    <span style="font-family:var(--mono); font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--muted);">Score ladder</span>
+    <span style="font-family:var(--mono); font-size:15px; font-weight:600; color:var(--muted); margin-left:16px;">Calibration</span>
+    <span style="font-family:var(--mono); font-size:15px; font-weight:700; color:var(--muted); margin-left:6px;">0.5341</span>
+    <span style="font-family:var(--mono); font-size:18px; color:var(--muted); margin:0 10px;">→</span>
+    <span style="font-family:var(--mono); font-size:15px; font-weight:600; color:var(--text);">Finale</span>
+    <span style="font-family:var(--mono); font-size:15px; font-weight:700; color:var(--accent); margin-left:6px;">0.5284</span>
+    <span style="font-size:12px; color:var(--muted); margin-left:12px;">Δ −0.0057  ·  private LB  ·  calibration at half depth &amp; window; finale full strength</span>
+  </div>
+  <p class="lb-note">Top-5: pull from <em>kaggle.com/c/favorita-grocery-sales-forecasting/leaderboard</em> (private LB tab). Compare on private LB only — public LB optimistic by ~0.001–0.003 for all entries.</p>
+
+  <!-- Timing strip -->
+  <div class="timing-strip">
+    <div class="timing-cell">
+      <div class="timing-label">Total wall-clock</div>
+      <div class="timing-value">6h 02m</div>
+      <div class="timing-sub">21,761 s end-to-end</div>
+    </div>
+    <div class="timing-cell">
+      <div class="timing-label">Member A (s=42)</div>
+      <div class="timing-value">1h 57m</div>
+      <div class="timing-sub">7,067 s + importance save</div>
+    </div>
+    <div class="timing-cell">
+      <div class="timing-label">Member B (s=7)</div>
+      <div class="timing-value">2h 00m</div>
+      <div class="timing-sub">7,253 s</div>
+    </div>
+    <div class="timing-cell">
+      <div class="timing-label">Member C (s=1300)</div>
+      <div class="timing-value">2h 00m</div>
+      <div class="timing-sub">7,240 s</div>
+    </div>
+    <div class="timing-cell">
+      <div class="timing-label">Peak RAM observed</div>
+      <div class="timing-value">17.5 GB</div>
+      <div class="timing-sub">est. 15.5 GB · +13% · within 30 GB budget</div>
+    </div>
+    <div class="timing-cell">
+      <div class="timing-label">Hardware</div>
+      <div class="timing-value" style="font-size:13px; padding-top:2px;">Kaggle CPU</div>
+      <div class="timing-sub">2× vCPU · 30 GB · no GPU</div>
+    </div>
+  </div>
+
+  <!-- Method -->
+  <div class="method-block">
+    <h3>Method — five lines</h3>
+    <ol class="method-steps">
+      <li>
+        <span class="step-num">1</span>
+        <span>Per-pair sales pivot (7,802 store–item pairs) → rolling statistics over 7/14/30/60/140-day windows (mean, median, std, min, max, promo-conditional means) plus trend diffs, promo patterns, hierarchy aggregates, calendar, oil, transactions, and promo-lift ratio → 72 features total after ablation.</span>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <span>LightGBM: 16 separate horizon models (h = 1 … 16 days), each trained on a 56-day rolling window ending at the forecast cutoff. num_leaves=63, min_child_samples=100, bagging_fraction=1.0, feature_fraction=0.8, lr=0.05, n_estimators=200.</span>
+      </li>
+      <li>
+        <span class="step-num">3</span>
+        <span>Three-seed ensemble (seeds 42, 7, 1300) of identical architecture; predictions averaged. Blend tested against single-seed baseline across three held-out origins (2017-06-14, 2017-07-05, 2017-07-26).</span>
+      </li>
+      <li>
+        <span class="step-num">4</span>
+        <span>Feature selection: gain-importance ablation on the bottom 10% (7 features including one with zero gain); 72-feature set held vs 79-feature baseline — neutral-zone result (Δ = −0.000027), drop accepted on sparsity grounds and one confirmed dead feature.</span>
+      </li>
+      <li>
+        <span class="step-num">5</span>
+        <span>No external data. No test-time leakage beyond the competition-provided promotion schedule (Exception 4 — per-competition design, documented in dataguard). Hyperparameter search was retrospective.</span>
+      </li>
+    </ol>
+  </div>
+
+  <!-- Architecture context -->
+  <div class="method-block" style="margin-bottom:24px;">
+    <h3>Architecture context — vs 2018 winner</h3>
+    <p style="font-size:14px; line-height:1.6; margin:0;">
+      This pipeline mirrors the 2018 winning team's primary model: per-lead-time LightGBM
+      trained on a rolling sales window. Their standalone LightGBM component
+      (<code>model_1</code>) scored <strong>0.511 private LB</strong>.
+      The winning ensemble (0.509) added three GPU-trained neural nets
+      (LSTM, WaveNet, seq2seq) on top — excluded here by design for
+      CPU-only hardware and full reproducibility.
+    </p>
+    <p style="font-size:13px; color:var(--muted); margin:10px 0 0;">
+      Gap vs their LGBM alone: <strong>0.52840 − 0.511 = 0.017</strong> &nbsp;·&nbsp;
+      Gap vs their full ensemble: <strong>0.52840 − 0.509 = 0.019</strong>
+    </p>
+  </div>
+
+  <!-- Honesty caveats -->
+  <div class="honesty-block">
+    <h3>Honesty caveats</h3>
+    <ul class="caveat-list">
+      <li>
+        <div class="caveat-head">Retrospective benchmark</div>
+        <div class="caveat-body">Hyperparameter choices (num_leaves, min_child_samples, bagging_fraction, seed set) were selected with foreknowledge of which backtest origins to evaluate. No prospective hold-out was preserved.</div>
+      </li>
+      <li>
+        <div class="caveat-head">Published solutions existed during development</div>
+        <div class="caveat-body">Top-5 writeups, kernels, and discussion posts were publicly accessible throughout. The architecture was independently derived but the prior art is non-trivial and available.</div>
+      </li>
+      <li>
+        <div class="caveat-head">Promo schedule provided by design (Exception 4)</div>
+        <div class="caveat-body">The competition test set includes the <code>onpromo</code> column — promotion status during the forecast horizon is known at prediction time. This is permitted by competition rules and documented in dataguard as a deliberate leakage exception, but it is not available in a real production setting.</div>
+      </li>
+      <li>
+        <div class="caveat-head">is_earthquake: dead by construction, not by tuning</div>
+        <div class="caveat-body">The 2016-04-16 earthquake feature is identically zero for all 2017 training cutoffs because the quake predates every training window used. It was removed because it was inert, not because it hurt. A real forecaster would need to handle this differently for future events.</div>
+      </li>
+      <li>
+        <div class="caveat-head">What didn't work / was pruned</div>
+        <div class="caveat-body">
+          <div class="dead-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Feature / idea</th>
+                  <th>Stage</th>
+                  <th>Full-data verdict (n_est=200, cutoff 2017-08-16, 210K pairs)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>is_earthquake</code></td>
+                  <td>P0</td>
+                  <td><strong>Confirmed dead.</strong> Structural: quake 2016-04-16 predates every 2017 training window. Not in model.</td>
+                </tr>
+                <tr>
+                  <td><code>is_regional_holiday</code></td>
+                  <td>P1</td>
+                  <td><strong>Supported.</strong> Categorical signal covered by <code>dom</code>=273K (rank 19) and <code>dow</code>=971K (rank 10). Regional coverage sparse across 54 full-data stores.</td>
+                </tr>
+                <tr>
+                  <td><code>cluster_agg_rm30</code></td>
+                  <td>P4</td>
+                  <td><strong>Supported.</strong> Other hierarchy levels healthy on full data: family=134K (rank 26), class=100K (rank 34), store=107K (rank 32). 1-store/cluster degeneracy confirmed.</td>
+                </tr>
+                <tr>
+                  <td><code>rmin60</code>, <code>rmin140</code></td>
+                  <td>A1</td>
+                  <td><strong>Supported.</strong> rmin sequence full-data: rmin7=248K (rank 20), rmin14=35K (rank 54), rmin30=14K (rank 65). Diminishing-window pattern projects rmin60≈5–8K and rmin140≤5K — at/below kept-feature floor (rmax60=5.5K).</td>
+                </tr>
+                <tr>
+                  <td><code>d7_14</code></td>
+                  <td>A2</td>
+                  <td><strong>Defensible.</strong> Short-window trend family: d7_30=11.7K (rank 67), d7_60=11K (rank 68), d14_60=14K (rank 64). d7_14 likely 5–12K if kept — marginal and below median.</td>
+                </tr>
+                <tr>
+                  <td><code>days_to_nat_hol</code>, <code>is_nat_holiday</code></td>
+                  <td>A3–A5</td>
+                  <td><strong>Uncertain.</strong> Kept counterpart <code>days_since_nat_hol</code>=28.8K (rank 56). Forward-looking lag may carry distinct signal (~10–30K); risk accepted because no national holiday falls in 2017-08-16 test window.</td>
+                </tr>
+                <tr>
+                  <td><code>month</code></td>
+                  <td>A3–A5</td>
+                  <td><strong>Supported.</strong> <code>dom</code>=273K (rank 19) encodes intra-month structure more finely. Zero gain at dev scale; redundant with dom at full scale.</td>
+                </tr>
+                <tr>
+                  <td><code>is_local_holiday</code></td>
+                  <td>A3–A5</td>
+                  <td><strong>Confirmed dead.</strong> Zero gain at dev scale; structural sparsity — local holidays are store-specific and rare, binary flag adds near-zero discriminative power.</td>
+                </tr>
+                <tr>
+                  <td><code>num_leaves = 31</code></td>
+                  <td>W2</td>
+                  <td>Rejected: uniformly worse than 63 across all 12 configs; Δ +0.0006 to +0.0014.</td>
+                </tr>
+                <tr>
+                  <td><code>bagging_fraction &lt; 1.0</code> at nl=63</td>
+                  <td>W2</td>
+                  <td>Rejected: 6 of 7 qualifying configs have bagging=1.0; subsampling degraded nl=63 consistently.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="font-size:12px; color:var(--muted); margin-top:8px;">
+            Kept-feature floor reference: <code>rmax30</code>=6,061 · <code>rmax60</code>=5,518 (ranks 71–72 of 72).
+            <strong>Notable keep:</strong> <code>family_promo_lift</code>=112K (rank 30) — provisional at dev scale,
+            clearly alive on full data.
+          </p>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════
+       SECTION 2 — PUBLIC-NOTEBOOK CHECKLIST
+  ══════════════════════════════════════════════════════════ -->
+  <hr class="section-divide">
+
+  <div class="section-label">Before publishing · Notebook</div>
+  <div class="section-title">Public-notebook release checklist</div>
+  <div class="section-meta">What a reader forking and running this notebook should understand, and what must be cleaned first.</div>
+
+  <!-- README cell -->
+  <div class="cl-group">
+    <div class="cl-group-label">Add first</div>
+    <ul class="cl-items">
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>README cell at top of notebook</strong>
+          <span class="cl-sub">What the notebook does, what a fork-and-run reproduces: expected NWRMSLE (fill after run), expected runtime (~3–5 h on 2-vCPU Kaggle CPU), expected peak RAM (≤ 16 GB per member), and competition data version. One markdown cell, ≤ 10 lines.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Fill in actual score and timings</strong>
+          <span class="cl-sub">Update README cell with the returned private LB score, per-member wall-clock, and observed peak RAM once the current run completes.</span>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <!-- Clean -->
+  <div class="cl-group">
+    <div class="cl-group-label">Clean / clarify</div>
+    <ul class="cl-items">
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Explain or remove <code># NOTEBOOK OVERRIDE</code> comments</strong>
+          <span class="cl-sub">The <code>TRAIN_DAYS: int = 56   # Stage 7 finale — full training window</code> comment is fine but its dev-pipeline backstory (the 56→28 override history) is noise to a public reader. Either drop the trailing comment or replace it with a plain explanation of what TRAIN_DAYS controls.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Explain <code>TRAIN_COL_START = 196</code></strong>
+          <span class="cl-sub">The existing comment ("origs_min = 211 - (16-1) = 196 — independent of TRAIN_DAYS") is accurate but assumes knowledge of the history buffer derivation. Add one sentence: <em>"Minimum column index into trimmed feature matrices such that all 16 horizon models have valid training origins."</em></span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Annotate <code># Stage6-ablation</code> comments in feature lists</strong>
+          <span class="cl-sub"><code>_ROLL_FEAT_NAMES = [f for f in ... if f not in {"rmin60", "rmin140"}]  # Stage6-ablation</code> is opaque without context. Replace with: <em>"rmin60 and rmin140 were in the bottom importance decile (gain 305 and 120 respectively); dropped in feature ablation pass."</em></span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Annotate <code># Stage6: "is_regional_holiday" pruned</code> etc.</strong>
+          <span class="cl-sub">Same pattern throughout F5/F6 feature lists. Each pruned feature should say why in one clause — not just which pipeline stage removed it.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Consider stripping dense <code># NOTEBOOK:</code> performance comments</strong>
+          <span class="cl-sub">Comments like <em>"# NOTEBOOK: .copy() not slice-view — views keep backing data pinned in RAM"</em> are correct and valuable but make the cell wall-to-wall prose. For public consumption, consider consolidating into a single block comment at the top of the feature-prep section.</span>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <!-- Verify -->
+  <div class="cl-group">
+    <div class="cl-group-label">Verify before publish</div>
+    <ul class="cl-items">
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Start from a clean notebook — no version history, no failed runs</strong>
+          <span class="cl-sub">The current kernel has 7+ versions including failed and smoke runs. Create a fresh public notebook containing only the finale version. Do not publish the existing kernel as-is — its execution history includes a v7 smoke-mode artifact (bug in <code>kaggle_loop.py</code>, now fixed) and earlier test runs.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong><code>SMOKE_MODE = False</code> — confirm it's False in the published artifact</strong>
+          <span class="cl-sub">The published notebook source must contain <code>SMOKE_MODE = False</code>. Prior to the <code>kaggle_loop.py</code> bug fix, a <code>push</code> without <code>--smoke</code> still silently patched it to True. Verify the cell source directly after any push.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Submission row-count assert is live and correct</strong>
+          <span class="cl-sub">Assert expects 3,370,464 rows. Confirm this matches the competition's <code>sample_submission.csv</code> exactly. A public reader who gets a different row count with no assert will be silently wrong.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>dataguard Exception 4 comment is present and readable</strong>
+          <span class="cl-sub">The leakage contract cell must include Exception 4 clearly: the <code>onpromo_f</code> column for test dates is loaded with <code>allow_future=True</code> because the competition provides it. This is the single most important honesty item for a public reader.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong><code>FAVORITA_IMPORTANCE_PATH</code> default is <code>/kaggle/working/</code></strong>
+          <span class="cl-sub">The env var default in the module falls back to <code>/kaggle/working/feature_importances_full.csv</code>. Confirm that path is writable in Kaggle's execution environment and that the importance CSV is saved at the expected location for the report cell.</span>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <!-- Describe -->
+  <div class="cl-group">
+    <div class="cl-group-label">Describe for readers</div>
+    <ul class="cl-items">
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Pipeline narrative cell: F1–F9 in two sentences</strong>
+          <span class="cl-sub">Current notebook has no prose explaining the feature families. Add a markdown cell after the model import: what F1–F9 are, the feature count evolution (82 → 79 → 72), and a one-line rationale for the 3-seed blend.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>Blend cell: explain seed choice and expected gain</strong>
+          <span class="cl-sub">The three seeds (42, 7, 1300) appear without context. Add a comment: these were fixed before the public run (not tuned on LB), and the expected gain from blending over single-seed was Δ ≈ −0.0003 on held-out backtest origins.</span>
+        </div>
+      </li>
+      <li class="cl-item">
+        <div class="cl-box"></div>
+        <div class="cl-text">
+          <strong>is_earthquake caveat in a comment</strong>
+          <span class="cl-sub">The pruned feature comment says <em>"zero by construction for all 2017 cutoffs."</em> Good — but add the explicit note that a user running this on a different date range or a future earthquake event would need to restore this feature.</span>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+</div>

@@ -1,0 +1,17 @@
+{
+  "id": "rhoalpha/favorita-lgbm-pipeline",
+  "title": "Favorita Forecasting — Automated LightGBM Pipeline (0.528 private LB)",
+  "code_file": "favorita_public.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": false,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "keywords": ["lightgbm", "time-series", "forecasting", "grocery"],
+  "dataset_sources": [],
+  "kernel_sources": [],
+  "competition_sources": ["favorita-grocery-sales-forecasting"],
+  "model_sources": [],
+  "machine_shape": null
+}

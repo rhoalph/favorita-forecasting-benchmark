@@ -1,0 +1,96 @@
+[worker] host=parrot  configs=24..24  n=1  out=w2_tucan.csv
+All patch assertions passed.
+Notebook written: /home/tucan/notebooks/favorita_calibration.ipynb
+Size: 77.3 KB
+
+[deeper] starting  t=0s
+
+================================================================
+  CONFIG: deeper
+  overrides: num_leaves=63, min_child_samples=50, bagging_fraction=0.8, feature_fraction=0.9
+  origins: ['2017-06-14', '2017-07-05', '2017-07-26']
+================================================================
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-06-14  t=1.4s
+[phase 1] pivot built: sales_mat (7802, 239)  t=3.8s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=0.98GB  t=41.9s
+[phase 3] F5 calendar  RAM=1.00GB  t=42.0s
+[phase 4] F6 hierarchy  RAM=1.01GB  t=42.5s
+[phase 5] F8 oil+txn  RAM=1.04GB  t=42.8s
+[phase 6] F9 promo_lift  RAM=1.41GB  t=44.7s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.42GB  t=44.8s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.25GB  t=45.8s
+[h= 2] RAM=1.26GB  t=65.7s
+[h= 3] RAM=1.26GB  t=82.7s
+[h= 4] RAM=1.26GB  t=100.9s
+[h= 5] RAM=1.26GB  t=117.7s
+[h= 6] RAM=1.26GB  t=136.2s
+[h= 7] RAM=1.26GB  t=158.9s
+[h= 8] RAM=1.26GB  t=179.7s
+[h= 9] RAM=1.26GB  t=202.3s
+[h=10] RAM=1.26GB  t=223.2s
+[h=11] RAM=1.26GB  t=244.2s
+[h=12] RAM=1.26GB  t=267.3s
+[h=13] RAM=1.27GB  t=290.9s
+[h=14] RAM=1.27GB  t=312.2s
+[h=15] RAM=1.27GB  t=335.0s
+[h=16] RAM=1.27GB  t=352.3s
+[done] all 16 models inferred  t=373.3s
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-07-05  t=1.3s
+[phase 1] pivot built: sales_mat (7802, 239)  t=3.5s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.05GB  t=40.9s
+[phase 3] F5 calendar  RAM=1.06GB  t=41.0s
+[phase 4] F6 hierarchy  RAM=1.07GB  t=41.5s
+[phase 5] F8 oil+txn  RAM=1.11GB  t=41.8s
+[phase 6] F9 promo_lift  RAM=1.31GB  t=43.8s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.31GB  t=43.8s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.32GB  t=44.8s
+[h= 2] RAM=1.32GB  t=66.7s
+[h= 3] RAM=1.32GB  t=82.9s
+[h= 4] RAM=1.32GB  t=99.0s
+[h= 5] RAM=1.32GB  t=118.6s
+[h= 6] RAM=1.32GB  t=135.9s
+[h= 7] RAM=1.32GB  t=149.2s
+[h= 8] RAM=1.33GB  t=165.1s
+[h= 9] RAM=1.33GB  t=181.2s
+[h=10] RAM=1.33GB  t=199.0s
+[h=11] RAM=1.33GB  t=215.3s
+[h=12] RAM=1.33GB  t=229.3s
+[h=13] RAM=1.33GB  t=245.7s
+[h=14] RAM=1.33GB  t=261.5s
+[h=15] RAM=1.33GB  t=278.1s
+[h=16] RAM=1.33GB  t=293.0s
+[done] all 16 models inferred  t=309.3s
+[phase 0] data loaded: n_pairs=7,802  cutoff=2017-07-26  t=0.8s
+[phase 1] pivot built: sales_mat (7802, 239)  t=2.6s
+[phase 2] roll_train: 51 mats × 43 cols  RAM=1.07GB  t=34.1s
+[phase 3] F5 calendar  RAM=1.09GB  t=34.1s
+[phase 4] F6 hierarchy  RAM=1.10GB  t=34.6s
+[phase 5] F8 oil+txn  RAM=1.13GB  t=34.8s
+[phase 6] F9 promo_lift  RAM=1.31GB  t=36.6s
+[phase 7] feature prep done — entering training loop (16 models)  RAM=1.33GB  t=36.6s
+[h=1] X dtype=float32  nbytes=0.07GB  shape=(218456, 81)
+[h= 1] RAM=1.34GB  t=37.6s
+[h= 2] RAM=1.34GB  t=55.0s
+[h= 3] RAM=1.34GB  t=68.5s
+[h= 4] RAM=1.34GB  t=81.6s
+[h= 5] RAM=1.34GB  t=95.4s
+[h= 6] RAM=1.34GB  t=111.6s
+[h= 7] RAM=1.34GB  t=127.9s
+[h= 8] RAM=1.35GB  t=142.8s
+[h= 9] RAM=1.34GB  t=157.0s
+[h=10] RAM=1.35GB  t=171.7s
+[h=11] RAM=1.35GB  t=188.1s
+[h=12] RAM=1.35GB  t=202.8s
+[h=13] RAM=1.35GB  t=218.2s
+[h=14] RAM=1.35GB  t=232.8s
+[h=15] RAM=1.35GB  t=248.2s
+[h=16] RAM=1.35GB  t=263.1s
+[done] all 16 models inferred  t=278.0s
+  origin=2017-06-14  NWRMSLE=0.553669
+  origin=2017-07-05  NWRMSLE=0.548453
+  origin=2017-07-26  NWRMSLE=0.551577
+[deeper] done  966s
+
+[worker] finished  total=966s  saved: w2_tucan.csv
