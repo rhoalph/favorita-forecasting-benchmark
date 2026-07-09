@@ -1,6 +1,8 @@
 # Raw data and parquet outputs — never version-control large binaries
 raw/
 data/
+kaggle_results/
+push/
 
 # Python
 __pycache__/
